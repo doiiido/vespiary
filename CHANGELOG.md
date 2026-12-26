@@ -4,6 +4,9 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Give automatic reviews a private pnpm store and private XDG directories during setup
+  so installs can run without writing to shared caches. Update the nodes that run reviews.
+
 ## 0.1.0 (2026-12-26)
 
 The first release of Vespiary under the [Business Source License 1.1](LICENSE). Vespiary is a
