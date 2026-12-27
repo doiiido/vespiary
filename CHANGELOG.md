@@ -31,6 +31,9 @@ All notable changes to Vespiary are listed here.
   and review continuations from the commit they share with the target.
   Queued and running jobs no longer show an earlier stale-base error. Update the primary
   and each executor in either order. Both need the update for rebase queues.
+- Owners can allow [custom job branch names](docs/git.md#job-branch-names) per project.
+  Existing projects keep their current behavior. Update the primary first, then all satellites
+  before enabling patterns. Older nodes refuse custom pushes.
 - Choose **Select** to reveal dashboard checkboxes, select ranges with Shift-click and use
   **Actions** for bulk changes. Escape clears the selection. Alerts, notifications, review
   loops and live activity now use the queue table layout. See [list actions](docs/dashboard.md#select-items).
@@ -88,7 +91,8 @@ All notable changes to Vespiary are listed here.
   recover a Git commit through the primary while the satellite is connected. Update the primary
   first, then the satellites. Older satellites keep their work locally until upgraded.
 - Git jobs in a cluster and other jobs that push automatically now reject custom output branches at
-  enqueue. Omit `--branch` for a generated name. Retrying publication of earlier work on a custom
+  enqueue, unless the project's job branch patterns allow the name. Omit `--branch` for a
+  generated name. Retrying publication of earlier work on a custom
   branch, or on the branch of unrelated work, uses the job's own generated branch and leaves that
   branch alone.
 - Jobs that replay or merge branches can now read intermediate file versions in private Git
@@ -150,6 +154,18 @@ All notable changes to Vespiary are listed here.
 - Smaller dashboard and accessibility fixes: the changed files list scrolls, buttons fit on phones,
   **Wrap lines** shows that it is on, `.mjs` and `.cjs` code is highlighted, a cancelled passkey
   prompt says so, and a satellite that never connected is not called offline.
+- On **Memory**, select suggestions to accept, discard or merge them across
+  pages with one confirmation. **Discard** is the only delete action on a
+  suggestion. A bulk merge saves one earlier version per note whose text
+  changes. Update the daemon serving the dashboard before using bulk review.
+- The CLI and API can approve or reject several memory suggestions together. Send `targets`
+  with each note’s id and revision. Update the daemon serving the request before using
+  batches. Single decisions still work.
+- Listing and importing memories after a large import could stall the daemon
+  long enough to lose leadership. Each node now reuses checks on unchanged
+  text and rebuilds its in-memory index in small groups. Markdown preview
+  and import let SQLite renew the leader lease between groups. No migration or
+  cluster update order is required.
 
 ## 0.1.0 (2026-12-26)
 
