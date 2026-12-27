@@ -58,7 +58,11 @@ vespiary queue add -p web --provider opencode:anthropic/claude-sonnet-5 "..."   
 
 Search **Model** by name or ID. The first option leaves the choice to defaults.
 **Other…** accepts a custom ID, including a local tag such as `qwen3:8b`. A star marks a
-preferred model. The picker shows context size and effort levels when known.
+preferred model. The badge shows the reported context window or the published model capacity.
+A **?** means the window is unknown. A runtime or account can impose a smaller limit.
+The picker groups aliases with the full model name and keeps separate choices for different
+windows. Saved aliases still follow the provider. Claude Code aliases appear in the list only
+when the selected account or all eligible accounts agree on the version.
 
 The catalogue combines built-in and configured names with the Codex login's cached list
 and model lists returned for enabled Anthropic, OpenAI, xAI and Perplexity API keys.
@@ -74,8 +78,8 @@ supported models. Codex accepts `low`, `medium` or `high` through
 An empty choice names what it stands for. **Swarm default**, **Project default** or **Node default**
 shows the model or effort those settings give. **Provider default** shows the model in the
 provider's settings, with **Set in Settings** under it. Where no setting gives one, the name is the
-CLI's, such as **Claude Code default**, with the model it reported in its last run without a chosen
-model, on the chosen account if it ran there.
+CLI's, such as **Claude Code default**, with its current model when reported. Otherwise the picker
+uses its last run without a chosen model, on the chosen account if it ran there.
 
 The effort line rings the level an empty choice comes to:
 
