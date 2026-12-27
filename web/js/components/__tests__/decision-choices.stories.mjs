@@ -5,7 +5,6 @@ import {
   ChoiceForm,
   ChooseButton,
   Consequences,
-  Note,
 } from '../decision-choices.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -26,34 +25,38 @@ const detail = {
 export default {
   title: 'Data/DecisionChoices',
   component: ChoiceForm,
-  subcomponents: { ChooseButton, Consequences, Note },
-  args: { detail, quoted: false, note: '', choose: fn(async () => {}) },
-  render: args => html`<${ChoiceForm} ...${args} onNote=${() => {}} />`,
+  subcomponents: { ChooseButton, Consequences },
+  args: { detail, quoted: false, choose: fn(async () => {}), write: fn() },
+  render: args => html`<${ChoiceForm} ...${args} />`,
 };
 
-/** The note is the answer, so there is no sending it empty.
+/** The note is the answer, so Continue goes to writing it.
  * @type {StoryObj<typeof ChoiceForm>} */
 export const NoteRequired = {
-  args: { note: '   ' },
   play: async ({ canvas, args }) => {
     await userEvent.click(
       canvas.getByRole('radio', { name: 'Answer in note' })
     );
+    await expect(canvas.queryByRole('textbox')).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
-    await expect(canvas.getByLabelText('Note (required)')).toBeInvalid();
+    await expect(args.write).toHaveBeenCalledWith(detail.options[0]);
     await expect(args.choose).not.toHaveBeenCalled();
   },
 };
 
 /** @type {StoryObj<typeof ChoiceForm>} */
-export const Answered = {
-  args: { note: 'Ship it on Monday.' },
+export const WithOrWithoutNote = {
   play: async ({ canvas, args }) => {
-    await userEvent.click(
-      canvas.getByRole('radio', { name: 'Answer in note' })
-    );
+    await userEvent.click(canvas.getByRole('radio', { name: 'Defer' }));
     await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
-    await expect(args.choose).toHaveBeenCalledWith(detail.options[0]);
+    await expect(args.choose).toHaveBeenCalledWith(detail.options[1]);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'More ways to continue' })
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Continue with a note' })
+    );
+    await expect(args.write).toHaveBeenCalledWith(detail.options[1]);
   },
 };
 

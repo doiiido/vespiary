@@ -1,10 +1,11 @@
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { isShort, mayChoose, optionLabel } from '../lib/decision-options.mjs';
 import { html } from '../lib/html.mjs';
 import { isQuoted } from '../lib/landing-change.mjs';
 import { decisionDraft } from '../lib/request-drafts.mjs';
+import { toastError } from '../lib/toast.mjs';
 import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
 import { useTick } from '../lib/use-poll.mjs';
 import { ApprovalRow } from './approval-card.mjs';
@@ -13,24 +14,18 @@ import {
   ChoiceForm,
   ChooseButton,
   Consequences,
-  Note,
   useChoiceList,
 } from './decision-choices.mjs';
 import { QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
+import { NoteDialog } from './note-dialog.mjs';
+import { SplitButton } from './split-button.mjs';
 import { Badge } from './ui/badge.mjs';
 
 /** @import { OpenOne } from '../lib/use-approval-detail.mjs' */
 /** @import { Markup } from '../types.d.ts' */
 /** @import { DecisionDetail, DecisionOption } from '../lib/decision-options.mjs' */
 /** @typedef {(option: DecisionOption, note: string) => Promise<boolean>} ChooseOption */
-
-/** @param {{detail:DecisionDetail,landingDenied?:string}} approval - Pending decision
- * @param {string|null} [denied] - Why this person cannot decide anything
- * @returns {boolean} Whether any option is left for a note to go with */
-const mayAnswer = ({ detail, landingDenied }, denied) =>
-  !denied &&
-  detail.options.some(({ action }) => mayChoose(landingDenied, action?.type));
 
 const stateLabels = new Map([
   ['approved', 'Answered'],
@@ -64,20 +59,48 @@ const Outcome = ({ state, detail }) => {
     }`;
 };
 
-/**
- * @param {{detail:DecisionDetail, main:boolean, quoted:boolean, hasNote:boolean, choose?:(option:DecisionOption)=>Promise<void>, disabled:boolean, denied?:string|null, landingDenied?:string}} props - Short choices, whether the request is open and whether this person may land it
- * @returns {Markup} Markup for the action buttons, or no content when hidden.
+/** One of the short choices: pressing it sends what is attached, its menu
+ * writes a note first.
+ * @param {{option:DecisionOption, label:string, primary:boolean, choose?:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, disabled:boolean, denied?:string|null}} props - The choice, its name and what presses do
+ * @returns {Markup} Markup for the button.
  */
-const Options = ({
-  detail,
-  main,
-  quoted,
-  hasNote,
+const ShortChoice = ({
+  option,
+  label,
+  primary,
   choose,
+  write,
   disabled,
   denied,
-  landingDenied,
 }) => {
+  if (denied) {
+    return html`<${ActionButton} class="small" denied=${denied}>${label}<//>`;
+  }
+  return html`<${SplitButton}
+    label=${label}
+    menuLabel=${`More ways to choose ${label}`}
+    variant=${primary ? 'primary' : 'secondary'}
+    small
+    title=${option.consequence}
+    disabled=${disabled}
+    menuDisabled=${disabled}
+    onClick=${() => choose?.(option)}
+    menu=${html`<button
+      type="button"
+      class="small ghost"
+      onClick=${() => write(option)}
+    >
+      Continue with a note
+    </button>`}
+    >${label}<//
+  >`;
+};
+
+/**
+ * @param {{detail:DecisionDetail, main:boolean, quoted:boolean, hasNote:boolean, choose?:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, disabled:boolean, denied?:string|null, landingDenied?:string}} props - Short choices, whether the request is open and whether this person may land it
+ * @returns {Markup} Markup for the action buttons, or no content when hidden.
+ */
+const Options = ({ detail, main, quoted, hasNote, landingDenied, ...act }) => {
   const options = detail.options.filter(({ action }) =>
     mayChoose(landingDenied, action?.type)
   );
@@ -91,20 +114,13 @@ const Options = ({
     ${hasNote && html`<span class="small">Note attached</span>`}
     ${options.map(
       option =>
-        html`<${ActionButton}
+        html`<${ShortChoice}
           key=${option.label}
-          onClick=${() => choose?.(option)}
-          disabled=${disabled}
-          denied=${denied}
-          class=${
-            main && detail.recommendation === option.label
-              ? 'decision-option small primary'
-              : 'decision-option small'
-          }
-          opensDialog
-          title=${option.consequence}
-          ><span>${optionLabel(option, quoted)}</span><//
-        >`
+          ...${act}
+          option=${option}
+          label=${optionLabel(option, quoted)}
+          primary=${main && detail.recommendation === option.label}
+        />`
     )}
   </div>`;
 };
@@ -153,32 +169,33 @@ const Asked = ({ approval, quoted, waiting }) => {
 };
 
 /** The open request's choices: the list to pick from, or what each short
- * choice does with the note that goes along.
- * @param {{approval:any, body:{current:HTMLDivElement|null}, list:unknown, note:string, onNote:(note:string)=>void, choose:(option:DecisionOption)=>Promise<void>, answerable:boolean, quoted:boolean, denied?:string|null, landingDenied?:string}} props - The request and what this person may do with it
+ * choice does.
+ * @param {{approval:any, body:{current:HTMLDivElement|null}, list:unknown, choose:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, quoted:boolean, denied?:string|null, landingDenied?:string}} props - The request and what this person may do with it
  * @returns {Markup} Markup for the choices.
  */
-const Answer = ({ approval, body, list, answerable, ...props }) => {
+const Answer = ({ approval, body, list, ...props }) => {
   const { detail } = approval;
-  const { note, onNote, quoted, denied } = props;
   if (list) {
     return html`<div ref=${body}>
       <${ChoiceForm} ...${props} detail=${detail} />
     </div>`;
   }
-  return html`${answerable && mayAnswer(approval, denied) ? html`<${Note} note=${note} onInput=${onNote} />` : null}
-  ${approval.state === 'pending' && html`<${Consequences} detail=${detail} quoted=${quoted} />`}`;
+  return (
+    approval.state === 'pending' &&
+    html`<${Consequences} detail=${detail} quoted=${props.quoted} />`
+  );
 };
 
 /**
  * @param {ChooseOption|undefined} onChoose - Sends a choice
- * @param {string} note - The draft note
- * @param {() => void} discard - Drops the draft once it is sent
- * @returns {{choose:(option:DecisionOption)=>Promise<void>, busy:boolean}} What a choice does and whether one is being sent
+ * @param {() => void} discard - Drops the draft once an answer is sent
+ * @returns {{choose:(option:DecisionOption, note?:string)=>Promise<void>, busy:boolean}} What a choice does and whether one is being sent
  */
-const useChoose = (onChoose, note, discard) => {
+const useChoose = (onChoose, discard) => {
   const [busy, setBusy] = useState(false);
-  /** @param {DecisionOption} option - Choice activated by the owner */
-  const choose = async option => {
+  /** @param {DecisionOption} option - Choice activated by the owner
+   * @param {string} [note] - The note written for it */
+  const choose = async (option, note = '') => {
     setBusy(true);
     try {
       const submitted = await onChoose?.(option, note);
@@ -190,6 +207,53 @@ const useChoose = (onChoose, note, discard) => {
     }
   };
   return { choose, busy };
+};
+
+/** The note of one request, written in its dialog. The draft stays until the
+ * card closes, as long as no answer took it.
+ * @param {string} ref - The request
+ * @param {boolean} opened - Whether its card is open
+ * @param {ChooseOption|undefined} onChoose - Sends a choice
+ * @param {boolean} quoted - Whether the orchestrator worded the landing request
+ * @returns {{choose:(option:DecisionOption)=>Promise<void>, busy:boolean, note:string, write:(option:DecisionOption)=>void, dialog:Markup|null}} What sends a choice, what writes its note and the dialog for it
+ */
+const useNotedChoice = (ref, opened, onChoose, quoted) => {
+  const { text: note, setText, discard } = decisionDraft(ref);
+  const { choose, busy } = useChoose(onChoose, discard);
+  const [writing, write] = useState(/** @type {DecisionOption|null} */ (null));
+  const wasOpen = useRef(opened);
+  useLayoutEffect(() => {
+    if (wasOpen.current && !opened) {
+      discard();
+    }
+    wasOpen.current = opened;
+  }, [opened]);
+  /** Go on to the confirmation with what was written. */
+  const send = async () => {
+    const option = writing;
+    write(null);
+    if (!option) {
+      return;
+    }
+    try {
+      await choose(option, note);
+    } catch (error) {
+      toastError(error);
+    }
+  };
+  const dialog =
+    writing &&
+    html`<${NoteDialog}
+      title=${optionLabel(writing, quoted)}
+      note=${note}
+      onInput=${setText}
+      onSubmit=${send}
+      onClose=${() => write(null)}
+    />`;
+  /** @param {DecisionOption} option - A choice
+   * @returns {Promise<void>} Sends it with the attached note */
+  const chooseNoted = option => choose(option, note);
+  return { choose: chooseNoted, busy, note, write, dialog };
 };
 
 /**
@@ -211,7 +275,7 @@ const standing = (approval, onChoose, denied) => {
 };
 
 /** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:OpenOne, startOpen?:boolean}} props - Decision and answer controls
- * @returns {Markup} Approval card with consequences and an optional note
+ * @returns {Markup} Approval card with its choices and, on request, a note
  */
 export const DecisionCard = ({
   approval: listed,
@@ -223,51 +287,41 @@ export const DecisionCard = ({
   useTick(DEADLINE_TICK_MS);
   const [opened, toggle] = useOpened(listed.id, place);
   const { approval, waiting } = useApprovalDetail(listed, opened);
-  const { text: note, setText: edit, discard } = decisionDraft(approval.ref);
-  const { choose, busy } = useChoose(onChoose, note, discard);
   const { body, openList } = useChoiceList(opened, toggle);
-  const detail = /** @type {DecisionDetail} */ (approval.detail);
+  const { detail } = /** @type {{detail:DecisionDetail}} */ (approval);
   const quoted = isQuoted(approval);
+  const { choose, busy, note, write, dialog } = useNotedChoice(
+    approval.ref,
+    opened,
+    onChoose,
+    quoted
+  );
   const { answerable, landingDenied } = standing(approval, onChoose, denied);
   const isList = answerable && !isShort(detail.options, quoted);
   const hasNote = !denied && !!note.trim();
+  const list = { of: approval.ref, expanded: opened, onOpen: openList };
+  const act = { quoted, choose, write, denied, landingDenied };
   return html`<${ApprovalRow}
-    approval=${approval}
-    check=${check}
-    title=${approval.summary}
-    actions=${html`<${RowActions}
-      state=${approval.state}
-      list=${isList && { of: approval.ref, expanded: opened, onOpen: openList }}
-      buttons=${
-        answerable &&
-        !isList && {
-          detail,
-          main: opened,
-          quoted,
-          choose,
-          disabled: busy,
-          landingDenied,
-        }
-      }
-      hasNote=${hasNote}
-      denied=${denied}
-    />`}
-    reason=${landingDenied}
-    expanded=${opened}
-    onToggle=${toggle}
-  >
-    <${Asked} approval=${approval} quoted=${quoted} waiting=${waiting} />
-    <${Answer}
       approval=${approval}
-      body=${body}
-      list=${isList}
-      note=${note}
-      onNote=${edit}
-      choose=${choose}
-      answerable=${answerable}
-      quoted=${quoted}
-      denied=${denied}
-      landingDenied=${landingDenied}
-    />
-  <//>`;
+      check=${check}
+      title=${approval.summary}
+      actions=${html`<${RowActions}
+        state=${approval.state}
+        list=${isList && list}
+        buttons=${answerable && !isList && { ...act, detail, main: opened, disabled: busy }}
+        hasNote=${hasNote}
+        denied=${denied}
+      />`}
+      reason=${landingDenied}
+      expanded=${opened}
+      onToggle=${toggle}
+    >
+      <${Asked} approval=${approval} quoted=${quoted} waiting=${waiting} />
+      <${Answer}
+        ...${act}
+        approval=${approval}
+        body=${body}
+        list=${isList}
+      /> <//
+    >${dialog}`;
 };

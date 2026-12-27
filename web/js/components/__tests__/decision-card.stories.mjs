@@ -1,4 +1,3 @@
-import { useState } from 'preact/hooks';
 import { expect, fn, userEvent, within } from 'storybook/test';
 
 import { DECISION_KIND } from '../../lib/constants.mjs';
@@ -13,7 +12,6 @@ import { DecisionCard } from '../decision-card.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { landingChange, landingCommits } from './merge-fixtures.mjs';
 
-/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const detail = {
@@ -82,23 +80,35 @@ export default {
 
 /** @type {StoryObj<typeof DecisionCard>} */
 export const Pending = {
-  play: async ({ canvasElement, args }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole('button', { name: 'Extend one round' })
-    ).toBeVisible();
+  play: async ({ canvas, args }) => {
     await userEvent.click(canvas.getByText('Details'));
     const context = await canvas.findByText('two minor issues');
     await expect(context).toBeVisible();
     await expect(canvas.getByText('Recommended')).toBeVisible();
-    await userEvent.type(
-      canvas.getByLabelText('Note (optional)'),
-      'Please proceed.'
-    );
+    // No note box until someone asks for one.
+    await expect(canvas.queryByRole('textbox')).toBeNull();
     await userEvent.click(
       canvas.getByRole('button', { name: 'Extend one round' })
     );
-    await expect(args.onChoose).toHaveBeenCalledWith(
+    await expect(args.onChoose).toHaveBeenCalledWith(detail.options[0], '');
+    await userEvent.click(
+      canvas.getByRole('button', {
+        name: 'More ways to choose Extend one round',
+      })
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Continue with a note' })
+    );
+    const box = await canvas.findByRole('dialog', {
+      name: 'Extend one round',
+    });
+    const dialog = within(box);
+    await userEvent.type(
+      dialog.getByRole('textbox', { name: 'Note' }),
+      'Please proceed.'
+    );
+    await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
+    await expect(args.onChoose).toHaveBeenLastCalledWith(
       detail.options[0],
       'Please proceed.'
     );
@@ -195,8 +205,24 @@ export const LongLabelReadOnly = {
   },
 };
 
-/** @type {StoryObj<typeof DecisionCard>} */
-export const CollapsedNote = {
+/** @param {ReturnType<typeof within>} canvas - The story */
+const writeNote = async canvas => {
+  await userEvent.click(
+    canvas.getByRole('button', { name: 'More ways to choose Defer' })
+  );
+  await userEvent.click(
+    canvas.getByRole('button', { name: 'Continue with a note' })
+  );
+};
+
+/** Closing the dialog sends nothing and keeps the draft until the card closes.
+ * @type {StoryObj<typeof DecisionCard>} */
+export const NoteKeptUntilTheCardCloses = {
+  beforeEach: () => {
+    setRequestDraftOwner('pe_aaaaaaaaaaaaaaaaaaaaaa');
+    return () => clearRequestDrafts();
+  },
+  args: { approval: { ...base, ref: 'KEPT' } },
   render: ({ approval }) =>
     html`<${ChooseDecision}
         approval=${approval}
@@ -205,21 +231,27 @@ export const CollapsedNote = {
   play: async ({ canvas }) => {
     const details = canvas.getByText('Details');
     await userEvent.click(details);
-    await userEvent.type(
-      canvas.getByLabelText('Note (optional)'),
-      'Please wait.'
-    );
-    await userEvent.click(details);
+    await writeNote(canvas);
+    let box = await canvas.findByRole('dialog');
+    let dialog = within(box);
+    await userEvent.type(dialog.getByRole('textbox'), 'Please wait.');
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await expect(canvas.queryByRole('dialog')).toBeNull();
     await expect(canvas.getByText('Note attached')).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'Defer' }));
-    const dialog = await canvas.findByRole('dialog');
-    await expect(dialog).toHaveTextContent(
+    await writeNote(canvas);
+    box = await canvas.findByRole('dialog');
+    dialog = within(box);
+    await expect(dialog.getByRole('textbox')).toHaveValue('Please wait.');
+    await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
+    const confirm = await canvas.findByRole('dialog', { name: 'Defer' });
+    await expect(confirm).toHaveTextContent(
       'Leave the item parked. Note: Please wait.'
     );
     await userEvent.click(
-      within(dialog).getByRole('button', { name: 'Cancel' })
+      within(confirm).getByRole('button', { name: 'Cancel' })
     );
-    await expect(canvas.getByText('Note attached')).toBeVisible();
+    await userEvent.click(details);
+    await expect(canvas.queryByText('Note attached')).toBeNull();
   },
 };
 
@@ -478,76 +510,4 @@ export const DeadlinePassed = {
       detail: { ...detail, default: null },
     },
   },
-};
-
-/** @type {StoryObj<typeof DecisionCard>} */
-export const NoteDraft = {
-  beforeEach: () => {
-    setRequestDraftOwner('pe_aaaaaaaaaaaaaaaaaaaaaa');
-    return () => clearRequestDrafts();
-  },
-  args: { approval: { ...base, ref: 'NOTE' }, onChoose: fn(async () => true) },
-  render: args => html`<${DraftNavigation} args=${args} />`,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByText('Details'));
-    const note = canvas.getByLabelText('Note (optional)');
-    const history = canvas.getByRole('button', { name: 'History' });
-    const pending = canvas.getByRole('button', { name: 'Pending' });
-    await userEvent.type(note, 'Keep this draft.');
-    await userEvent.click(history);
-    await expect(note).not.toBeInTheDocument();
-    await userEvent.click(pending);
-    await expect(canvas.getByText('Note attached')).toBeVisible();
-    await userEvent.click(canvas.getByText('Details'));
-    await expect(canvas.getByLabelText('Note (optional)')).toHaveValue(
-      'Keep this draft.'
-    );
-    await userEvent.click(history);
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Reload drafts' })
-    );
-    await userEvent.click(pending);
-    await userEvent.click(canvas.getByText('Details'));
-    await expect(canvas.getByLabelText('Note (optional)')).toHaveValue(
-      'Keep this draft.'
-    );
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Reload drafts' })
-    );
-    await userEvent.click(pending);
-    await userEvent.click(canvas.getByText('Details'));
-    await expect(canvas.getByLabelText('Note (optional)')).toHaveValue(
-      'Keep this draft.'
-    );
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Extend one round' })
-    );
-    await userEvent.click(history);
-    await userEvent.click(pending);
-    await userEvent.click(canvas.getByText('Details'));
-    await expect(canvas.getByLabelText('Note (optional)')).toHaveValue('');
-  },
-};
-
-/**
- * @param {{args: Parameters<typeof DecisionCard>[0]}} props - Navigable decision
- * @returns {VNode} Markup for the decision card, or no content when hidden.
- */
-const DraftNavigation = ({ args }) => {
-  const [pending, setPending] = useState(true);
-  return html`<div>
-    <button type="button" onClick=${() => setPending(true)}>Pending</button>
-    <button type="button" onClick=${() => setPending(false)}>History</button>
-    <button
-      type="button"
-      onClick=${() => {
-        setRequestDraftOwner(undefined);
-        setRequestDraftOwner('pe_aaaaaaaaaaaaaaaaaaaaaa');
-      }}
-    >
-      Reload drafts
-    </button>
-    ${pending ? html`<${DecisionCard} ...${args} />` : null}
-  </div>`;
 };

@@ -96,23 +96,14 @@
   border-inline-start: 3px solid var(--border);
 }
 .decision-actions {
-  max-inline-size: 21rem;
+  max-inline-size: 28rem;
 }
-.decision-actions.control-row > button.decision-option {
-  max-inline-size: min(100%, 15rem);
-  height: auto;
-  white-space: normal;
-}
-.decision-actions .decision-option > span {
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-/* The choices and their note side by side, one above the other when narrow. */
+/* The choices one below the other, and the way on under them. */
 .decision-form {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  gap: 1rem;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  max-inline-size: 40rem;
 }
 .decision-choices {
   gap: 0.5rem;
