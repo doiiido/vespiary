@@ -9,6 +9,7 @@ import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { AccountChoice } from './account-status.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { CancelButton, confirmAction, Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { FormActions } from './fields/form-actions.mjs';
@@ -125,15 +126,12 @@ export function SpawnAction({ job, sub, finding, findingKey, label }) {
   return html`${
     label
       ? html`<button type="button" onClick=${() => set(true)}>${label}</button>`
-      : html`<button
-          type="button"
-          class="icon"
-          aria-label=${action}
-          title=${action}
+      : html`<${IconButton}
+          bordered
+          label=${action}
+          icon=${sub ? 'fork' : 'followup'}
           onClick=${() => set(true)}
-        >
-          <${Icon} name=${sub ? 'fork' : 'followup'} />
-        </button>`
+        />`
   }
 <${Modal} title=${action} open=${open} onClose=${() => set(false)}>
 <label>${sub ? 'One title per line' : 'Title'}<textarea rows=${sub ? 4 : 1} value=${title} onInput=${(/** @type {any} */ e) => setTitle(e.target.value)} /></label>
