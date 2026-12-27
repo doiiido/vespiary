@@ -92,7 +92,7 @@ export const ReviewLoop = {
       'Another round',
       'Three more rounds',
       'Cancel loop',
-      'Accept findings and file follow-ups',
+      'Accept findings',
     ]) {
       await expect(canvas.getByRole('button', { name })).toBeVisible();
     }
@@ -729,7 +729,7 @@ export const LongReview = {
       'Three more rounds',
       'Class sweep',
       'Cancel loop',
-      'Accept findings and file follow-ups',
+      'Accept findings',
     ]) {
       await expect(canvas.getByRole('button', { name })).toBeVisible();
     }
