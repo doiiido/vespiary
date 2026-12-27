@@ -115,34 +115,30 @@ export const LongLabels = {
         onDone=${async () => {}}
       /><${ConfirmHost} />`,
   play: async ({ canvas, canvasElement }) => {
-    const trigger = canvas.getByRole('button', { name: 'Options' });
     await expect(
       canvas.queryByRole('button', { name: reviewLabel })
     ).toBeNull();
-    const heading = canvas.getByRole('heading');
-    const width = heading.getBoundingClientRect().width;
-    await userEvent.click(trigger);
-    const panel = canvas.getByRole('group', { name: 'Options' });
-    const choice = within(panel).getByRole('button', { name: reviewLabel });
-    const wrapped = within(panel).getByRole('button', {
-      name: longDecision.detail.options[1].label,
-    });
-    await expect(choice).toBeVisible();
-    await expect(wrapped.getBoundingClientRect().height).toBeGreaterThan(
-      choice.getBoundingClientRect().height
-    );
-    await expect(heading.getBoundingClientRect().width).toBe(width);
-    await expect(panel.getBoundingClientRect().right).toBeLessThanOrEqual(
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose R2DN' }));
+    const choice = await canvas.findByRole('radio', { name: reviewLabel });
+    await expect(choice).toHaveFocus();
+    await expect(choice).toHaveAccessibleDescription(longChoice.consequence);
+    await expect(
+      canvasElement.ownerDocument.documentElement.scrollWidth
+    ).toBeLessThanOrEqual(
       canvasElement.ownerDocument.documentElement.clientWidth
     );
-    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
-    await userEvent.keyboard('{ArrowDown}{Enter}');
+    // Nothing is picked for the owner.
+    await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
+    await expect(canvas.queryByRole('dialog')).toBeNull();
+    choice.focus();
+    await userEvent.keyboard('[Space]');
+    await expect(choice).toBeChecked();
+    await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
     const dialog = await canvas.findByRole('dialog', { name: reviewLabel });
     await expect(dialog).toHaveTextContent(longChoice.consequence);
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Cancel' })
     );
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   },
 };
 
@@ -163,16 +159,13 @@ export const ManyOptions = {
     startOpen: true,
   },
   play: async ({ canvas, args }) => {
-    const trigger = canvas.getByRole('button', { name: 'Options' });
-    await userEvent.click(trigger);
-    const panel = canvas.getByRole('group', { name: 'Options' });
-    await expect(within(panel).getAllByRole('button')).toHaveLength(
-      manyChoices.length
-    );
-    await userEvent.keyboard('{End}{Escape}');
-    await expect(trigger).toHaveFocus();
-    await userEvent.click(trigger);
-    await userEvent.keyboard('{End}{Enter}');
+    const choices = canvas.getAllByRole('radio');
+    await expect(choices).toHaveLength(manyChoices.length);
+    await expect(canvas.getByText('Default')).toBeVisible();
+    await userEvent.click(choices[0]);
+    await userEvent.keyboard('{ArrowUp}');
+    await expect(choices.at(-1)).toBeChecked();
+    await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
     await expect(args.onChoose).toHaveBeenCalledWith(manyChoices.at(-1), '');
   },
 };
@@ -189,17 +182,16 @@ export const LongLabelReadOnly = {
     },
     denied: 'Only owners and admins can answer decisions.',
     onChoose: fn(async () => true),
+    startOpen: true,
   },
-  play: async ({ canvas, args }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Options' }));
-    const panel = canvas.getByRole('group', { name: 'Options' });
-    const choice = within(panel).getByRole('button', {
-      name: args.approval.detail.options[0].label,
-    });
-    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
-    await expect(choice).toHaveAttribute('aria-disabled', 'true');
-    await userEvent.click(choice);
+  play: async ({ canvas, canvasElement, args }) => {
+    await expect(canvas.getByRole('radio')).toBeDisabled();
+    const send = canvas.getByRole('button', { name: 'Continue' });
+    await expect(send).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(send);
     await expect(args.onChoose).not.toHaveBeenCalled();
+    const page = canvasElement.ownerDocument.documentElement;
+    await expect(page.scrollWidth).toBeLessThanOrEqual(page.clientWidth);
   },
 };
 

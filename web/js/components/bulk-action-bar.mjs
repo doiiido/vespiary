@@ -2,14 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { useShortcuts, useNavigation } from '../lib/bulk-shortcuts.mjs';
 import { plural } from '../lib/format.mjs';
-import { html } from '../lib/html.mjs';
+import { classes, html } from '../lib/html.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { IconButton } from './buttons/icon-button.mjs';
 import { Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
-/** @typedef {{label:string,icon:string,run:()=>unknown,reason?:string|null,count?:number|null}} BulkAction */
+/** @typedef {{label:string,icon:string,run:()=>unknown,reason?:string|null,count?:number|null,choice?:boolean}} BulkAction */
 /** @typedef {{count:number,expected:string}} Preview */
 /** @typedef {{description:string,preview?:(all:boolean)=>Promise<Preview>,run:(all:boolean,expected?:string)=>Promise<void>,selectedReason?:string,allReason?:string}} Removal */
 /** @typedef {{enter?:()=>void,page?:Markup,count:number,total:number,clear:()=>void,selectAll:()=>unknown,actions:BulkAction[],remove?:Removal,busy?:boolean,more?:boolean}} Props */
@@ -169,7 +169,7 @@ function menuItem(action, count, invoke) {
   return html`<button
     type="button"
     role="menuitem"
-    class="ghost"
+    class=${classes('ghost', action.choice && 'bulk-choice')}
     tabindex="-1"
     aria-description=${action.reason || undefined}
     aria-disabled=${String(Boolean(action.reason))}

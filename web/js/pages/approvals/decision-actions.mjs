@@ -1,14 +1,11 @@
 import { useState } from 'preact/hooks';
 
-import {
-  actionDescription,
-  DecisionCard,
-  optionLabel,
-} from '../../components/decision-card.mjs';
+import { DecisionCard } from '../../components/decision-card.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { pendingReviews, reviewExisting } from '../../components/terms.mjs';
 import { api } from '../../lib/api.mjs';
+import { actionDescription, optionLabel } from '../../lib/decision-options.mjs';
 import { html } from '../../lib/html.mjs';
 import { changeOf, commitsOf, isQuoted } from '../../lib/landing-change.mjs';
 import { canSignIn } from '../../lib/login.mjs';
@@ -20,7 +17,7 @@ import { SignIn } from '../accounts/sign-in/dialog.mjs';
 
 /** @import { OpenOne } from '../../lib/use-approval-detail.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
-/** @import { DecisionOption } from '../../components/decision-card.mjs' */
+/** @import { DecisionOption } from '../../lib/decision-options.mjs' */
 /** @typedef {{account:any,resolve:(answer:boolean)=>void}} CredentialRequest */
 
 /**

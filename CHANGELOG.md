@@ -4,6 +4,9 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- A decision request with more than two choices, long ones or one that needs a note now lists
+  every choice with its consequence, its default marked, beside the note. **Answer in note**
+  can no longer be sent without a note, from the dashboard, the CLI or the API.
 - **Sign in** is a labelled button only when a sign-in is needed. Signing in again is an icon,
   as are **Create follow-up job** and **Split into sub-jobs**. A card's selection checkbox sits in
   its corner, stack titles are smaller, and a job report written in JSON shows as code.
@@ -43,7 +46,6 @@ All notable changes to Vespiary are listed here.
   the default for all accounts of that provider. Removal stays separate.
 - Open **Memory by job** in a scrollable dialog on the Overview. The Capacity card keeps its
   height as the job list grows, and the memory legend scrolls within the card.
-- Long or numerous decision choices open in a menu with full labels, leaving room for the approval title.
 - Owners can send approval references, progress, alerts and daily brief summaries to a channel’s
   group from Integrations, the CLI or `groupMessages` in config. Everyone in the group sees them.
   Delivery stays private by default and approval permissions are unchanged. If the group refuses

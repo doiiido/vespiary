@@ -75,6 +75,13 @@ button.bulk-all {
   color: var(--muted);
   cursor: help;
 }
+/* The answers to a decision, each set off from the next. */
+.bulk-menu > .bulk-choice,
+.bulk-menu > .bulk-choice + :not(.bulk-delete) {
+  border-block-start: 1px solid var(--border);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
 .bulk-delete {
   border-top: 1px solid var(--border);
   padding-top: 0.25rem;

@@ -10,6 +10,7 @@ import {
   decisionAnswer,
   isDecision,
   isReviewAction,
+  needsNote,
 } from './decision-input.mjs';
 import {
   assertReviewStopScope,
@@ -50,8 +51,12 @@ export const choiceOf = (approval, decision) => {
   const { action } = selected;
   authorizeAction(action, decision);
   const clarify = action?.type === 'request_clarification';
-  if (clarify && !answer.note) {
-    throw invalid('Add a note asking the requester what needs clarification');
+  if (needsNote(selected) && !answer.note) {
+    throw invalid(
+      clarify
+        ? 'Add a note asking the requester what needs clarification'
+        : `Add a note: “${selected.label}” sends it as your answer`
+    );
   }
   return {
     ...answer,
