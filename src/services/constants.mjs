@@ -241,6 +241,12 @@ export const CATALOG_APPROVAL_KINDS = Object.freeze([
 ]);
 export const DECISION_KIND = 'orchestrator.decision';
 
+/**
+ * A question of the gate (`src/security/gate.mjs`) about Vespiary itself, which
+ * only an owner may answer. Its others are of the kind `gate`.
+ */
+export const GATE_OWNER_KIND = 'gate.owner';
+
 /** Every approval kind only Vespiary itself may file (see approvals.mjs). */
 export const SYSTEM_APPROVAL_KINDS = Object.freeze([
   ...CATALOG_APPROVAL_KINDS,

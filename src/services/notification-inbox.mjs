@@ -5,6 +5,7 @@ import { senderText } from '#web/lib/actors.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
 
+import { isForOwners } from './approval-decision.mjs';
 import { DECISION_KIND } from './constants.mjs';
 import { mayChoose, STALE_DECISION_MS } from './decision-input.mjs';
 import { changeNotice } from './landing-notice.mjs';
@@ -168,6 +169,15 @@ const allows = (scope, kind, project) =>
   ).length > 0;
 
 /**
+ * @param {Awaited<ReturnType<Services['approvals']['list']>>[number]} approval - Pending approval
+ * @param {NonNullable<Scope['person']>} person - Whose inbox
+ * @returns {boolean} Whether that person may not answer it
+ */
+const isHidden = (approval, person) =>
+  (approval.kind === DECISION_KIND && !mayChoose(person)) ||
+  (isForOwners(approval) && !can(person, 'instance.owner'));
+
+/**
  * Builds the inbox entries of the pending approvals.
  *
  * @param {Services} s - Live sources
@@ -183,11 +193,7 @@ const approvalItems = async (s, scope, approvals, now) => {
     if (approval.expiresAt <= now) {
       continue;
     }
-    if (
-      approval.kind === DECISION_KIND &&
-      scope.person &&
-      !mayChoose(scope.person)
-    ) {
+    if (scope.person && isHidden(approval, scope.person)) {
       continue;
     }
     const project = await s.approvals.projectOf(approval);

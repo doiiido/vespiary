@@ -38,9 +38,10 @@ const BARE_VALUE = /[^\s&;,]+/y;
 const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
 
 /** Token formats known by their prefix: GitHub, Anthropic, OpenAI, Perplexity,
- * Slack, JWTs. */
+ * Slack, JWTs. A Telegram bot token has none: it is the bot's id and 35
+ * characters. */
 const KNOWN_TOKENS =
-  /(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|(?:sk|pplx)-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
+  /(?:(?:vsp_[a-z]+_[a-z0-9]+_|hf_|gloas-|gh[pousr]_|github_pat_|glpat-|glptt-)[\w-]+|(?:sk|pplx)-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+|\d{8,12}:[\w-]{35}(?![\w-]))/g;
 
 /** @typedef {string | null | undefined} Credential */
 

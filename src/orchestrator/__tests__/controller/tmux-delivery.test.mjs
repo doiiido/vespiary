@@ -124,6 +124,28 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(enterPresses(h), 2);
   });
 
+  it('is not woken for an answer to its gate, whose call waits for it', async () => {
+    await h.orchestrator.tick();
+
+    for (const kind of ['gate', 'gate.owner']) {
+      const question = await h.services.approvals.create({
+        kind,
+        summary: 'Vespiary administration: vespiary people ls',
+        requestedBy: 'token:orchestrator',
+      });
+      await h.services.approvals.decide(question.ref, {
+        approve: true,
+        by: 'owner',
+        via: 'web',
+        roles: ['owner'],
+      });
+    }
+
+    await settle();
+    await h.orchestrator.tick();
+    assert.equal(enterPresses(h), 0);
+  });
+
   it('wakes for its own approval decision once the dialog clears', async () => {
     await h.orchestrator.tick();
     const approval = await h.services.approvals.create({

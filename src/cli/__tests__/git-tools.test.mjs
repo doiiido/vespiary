@@ -282,7 +282,7 @@ describe('a new host in the CLI', () => {
     });
     const moved = await fileRemotes.get('nas');
     assert.equal(moved.host, 'new.example');
-    const credentials = await fileRemotes.revealCredentials('nas');
+    const { credentials } = await fileRemotes.getWithCredentials('nas');
     assert.deepEqual(credentials, { password: 'new' });
   });
 });

@@ -22,6 +22,9 @@ const ERROR_MAX = 1800;
 const FEEDBACK_MAX = 6000;
 const COMMAND_MAX = 250;
 const NAME_MAX = 500;
+/** A first line, which lost its start if the output did. That may have been the
+ * only sign that the rest of it is a secret. */
+const FIRST_LINE = /^.*\s*/;
 
 /** How Node.js, Playwright, Jest, Vitest, TAP, pytest and Go name a failed
  * test. Not the output that Jest shows, the sum of ESLint, and tests that TAP
@@ -35,11 +38,11 @@ const FAILED_TEST =
  * @param {WrapperRun} run - Launch
  * @param {string[]} command - Failing command and arguments
  * @param {string} outcome - Exit status, signal or launch error
- * @param {string} tail - Bounded end of its output
+ * @param {{tail:string,cut:boolean}} end - Bounded end of its output, and whether the start of the output is left out of it
  * @returns {{ error: string; feedback: string; summary: string; }}
  * A short error, longer repair feedback, and a masked failure summary.
  */
-const describeCheck = (run, command, outcome, tail) => {
+const describeCheck = (run, command, outcome, { tail, cut }) => {
   /**
    * @param {string} text - From the check
    * @returns {string}
@@ -54,8 +57,10 @@ const describeCheck = (run, command, outcome, tail) => {
       Infinity,
       run.env.VESPIARY_TOKEN
     );
-  const plain = clean(tail)
-    .slice(tail.length === TAIL_LIMIT ? CUT_MARGIN : 0)
+  const said = clean(tail);
+  const first = said.length - said.replace(FIRST_LINE, '').length;
+  const plain = said
+    .slice(cut ? Math.max(CUT_MARGIN, first) : 0)
     .replace(/^[\uDC00-\uDFFF]/, '')
     .trimEnd();
   // Node.js repeats all failed tests at the end.
@@ -120,6 +125,7 @@ const checkGate = async (run, supervisor, io) => {
   try {
     for (const [command, ...args] of gate.commands) {
       let tail = '';
+      let cut = false;
       const label = JSON.stringify([command, ...args]);
       io.output.write(`[vespiary] gate ${label}\n`);
       const result = await supervisor.run(
@@ -134,7 +140,9 @@ const checkGate = async (run, supervisor, io) => {
         child => {
           for (const stream of [child.stdout, child.stderr]) {
             stream?.on('data', (/** @type {Buffer} */ chunk) => {
-              tail = (tail + chunk.toString()).slice(-TAIL_LIMIT);
+              const all = tail + chunk.toString();
+              cut ||= all.length > TAIL_LIMIT;
+              tail = all.slice(-TAIL_LIMIT);
               io.output.write(chunk);
             });
           }
@@ -150,7 +158,7 @@ const checkGate = async (run, supervisor, io) => {
               result.signal ??
               supervisor.reason
           ),
-          tail
+          { tail, cut }
         );
       }
     }

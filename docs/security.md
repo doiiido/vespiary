@@ -825,6 +825,10 @@ whole command. The dashboard shows all of it. Chat shows the first 300 character
 cuts or masks can be denied there but not approved. An invisible or control character appears as
 `�`. For a file edit, the approval names the tool and the file, not the change.
 
+Only an owner answers one about Vespiary administration, or one of the orchestrator about a security
+or system configuration file, in chat, on the dashboard, on the CLI and over the API. Otherwise
+somebody who only approves could have the orchestrator make them an owner.
+
 The gate denies a command without asking if an approver could not read all of it:
 
 - a command longer than 2000 characters

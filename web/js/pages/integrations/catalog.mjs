@@ -17,6 +17,7 @@ import { parseChangelog, releaseOrder } from '../../lib/release-notes.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, href, jobPath } from '../../lib/router.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
+import { visibleText } from '../../lib/visible-text.mjs';
 import { Activity } from './activity.mjs';
 import { confirmRemovals, download, sourceLink } from './hubs.mjs';
 import { declaration, InstallCard } from './install-card.mjs';
@@ -121,7 +122,7 @@ const Detail = ({ item, apply }) => {
     requirements=${html`<p>
         ${server ? 'Review the launch command, endpoints and secret references on each execution host.' : 'Requires a job with the skill enabled at installation or project scope.'}
       </p>
-      ${server && html`<pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>`}`}
+      ${server && html`<pre>${visibleText(JSON.stringify(declaration(item, initial), null, 2))}</pre>`}`}
     permissions=${html`<${ToolAccess} item=${item} />`}
     releases=${html`<${Versions} item=${item} />`}
     review=${html`<${InstallCard} item=${item} initial=${initial} apply=${apply} />`}

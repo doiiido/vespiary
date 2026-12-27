@@ -11,6 +11,7 @@ import { Card } from '../../components/ui/card.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
+import { visibleText } from '../../lib/visible-text.mjs';
 import { Editor, unsignedWarning } from './hubs.mjs';
 import { removalFor, starters } from './listings.mjs';
 import { Policies } from './policies.mjs';
@@ -120,7 +121,7 @@ const PinApproval = ({ item, initial, apply }) => {
       >Untrusted content. Review instructions, access and scope before
       approval.</strong
     >
-    ${server ? html`<pre>${JSON.stringify(declaration(item, initial), null, 2)}</pre>` : html`<${SkillFiles} files=${item.files ?? {}} />`}
+    ${server ? html`<pre>${visibleText(JSON.stringify(declaration(item, initial), null, 2))}</pre>` : html`<${SkillFiles} files=${item.files ?? {}} />`}
     <div class="row control-row">
       <${ActionButton}
         class="primary"

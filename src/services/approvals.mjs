@@ -5,7 +5,7 @@ import { bindOperations } from '#core/operations.mjs';
 import { toJson } from '#store/columns.mjs';
 
 import { create } from './approval-create.mjs';
-import { checkSelfDecision } from './approval-decision.mjs';
+import { checkSelfDecision, isForOwners } from './approval-decision.mjs';
 import { expireRow, expireDue, waitFor } from './approval-expiry.mjs';
 import { projectOf } from './approval-query.mjs';
 import {
@@ -20,11 +20,7 @@ import {
   askedBy,
 } from './approval-read.mjs';
 import { personPrincipal, record } from './audit.mjs';
-import {
-  APPROVAL_POLL_MS,
-  CATALOG_APPROVAL_KINDS as catalog,
-  ISSUE_WRITE_KIND,
-} from './constants.mjs';
+import { APPROVAL_POLL_MS } from './constants.mjs';
 import { createDecision } from './decision-create.mjs';
 import { isDecision, mayChoose } from './decision-input.mjs';
 import { applyChoice, choiceOf } from './decision-result.mjs';
@@ -133,10 +129,7 @@ const assertMayDecide = async (deps, approval, decision) => {
   if (isDecision(approval) && !mayChoose(decision)) {
     throw forbidden('Only owners and admins can answer decisions');
   }
-  if (
-    (catalog.includes(approval.kind) || approval.kind === ISSUE_WRITE_KIND) &&
-    !can(decision, 'instance.owner')
-  ) {
+  if (isForOwners(approval) && !can(decision, 'instance.owner')) {
     throw forbidden('Only owners can decide this approval');
   }
   const project = await projectOf(deps, approval);

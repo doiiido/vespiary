@@ -46,6 +46,25 @@ All notable changes to Vespiary are listed here.
   Delivery stays private by default and approval permissions are unchanged. If the group refuses
   a post, such as after the bot was removed, the notice goes out privately. In a cluster, update
   the leader first and all other nodes before saving the new field.
+- Only owners can now answer the confirmation gate's questions about Vespiary administration, and
+  the orchestrator's questions about security or system configuration files. Before, an approver
+  could approve them in chat or on the dashboard. Such a question has the kind `gate.owner`, also
+  when a satellite not yet updated asks it. People who only approve are also no longer notified of
+  other requests only an owner can decide.
+- A file remote is now read together with its credential, so a change made in between can no longer
+  send the new password or key to the old server.
+- Failed checks now leave out a first line that lost its start, so the rest of a secret on a very
+  long line no longer shows.
+- Telegram bot tokens are now masked on their own, not only inside a Bot API address.
+- Telegram channels no longer follow a redirect, which would take the bot token and messages to
+  another server, or log the address of a failed request. An `apiRoot` must start with `http://` or
+  `https://`.
+- Transcript masking no longer slows to a crawl or overflows on very long lines, and ends a quoted
+  header at its own quote.
+- The review of a write-back no longer hides changed text: a moved file whose old name became a
+  folder shows its own changes first, and a line of text can no longer make a file look binary.
+- A skill's files and an MCP server's declaration now show � for each character that would not
+  show, such as one that reverses the text after it.
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for

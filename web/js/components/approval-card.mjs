@@ -398,9 +398,13 @@ function Actions(props) {
     );
   }
   const ownerOnly =
-    ['approval', 'review-cap', 'mcp-server', 'unsigned-skill'].includes(
-      a.kind
-    ) && !isAdmin();
+    [
+      'approval',
+      'review-cap',
+      'mcp-server',
+      'unsigned-skill',
+      'gate.owner',
+    ].includes(a.kind) && !isAdmin();
   return html`<${Decisions}
     approval=${a}
     main=${main}

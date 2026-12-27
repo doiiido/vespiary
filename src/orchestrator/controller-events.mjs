@@ -1,4 +1,5 @@
 import { can } from '#access/index.mjs';
+import { GATE_OWNER_KIND } from '#services/constants.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 
 import { startsOn } from './cli-login.mjs';
@@ -162,11 +163,12 @@ const onRequestPosted = async (wiring, event) => {
  * @returns {Promise<void>}
  */
 const onApproval = async ({ runtime, headless }, event) => {
-  if (event.data.kind === 'gate' || typeof event.data.ref !== 'string') {
+  const { kind, ref } = event.data;
+  if (kind === 'gate' || kind === GATE_OWNER_KIND || typeof ref !== 'string') {
     return;
   }
 
-  const approval = await runtime.services.approvals.get(event.data.ref);
+  const approval = await runtime.services.approvals.get(ref);
   if (
     !validDecision(approval) ||
     approval.requestedBy !== runtime.identity.actor

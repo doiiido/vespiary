@@ -325,6 +325,40 @@ describe('gate hook', () => {
       );
     });
 
+    it('asks owners about Vespiary itself, and for the orchestrator about security files', async () => {
+      const file = '/home/olive/.claude/settings.json';
+
+      for (const [scope, tool, input, kind] of /** @type {const} */ ([
+        [
+          'orchestrator',
+          'Bash',
+          { command: 'vespiary people update Amy --role owner' },
+          'gate.owner',
+        ],
+        [
+          'orchestrator',
+          'Bash',
+          { command: 'git push --force; vespiary tokens create' },
+          'gate.owner',
+        ],
+        ['job', 'Bash', { command: 'vespiary people ls' }, 'gate.owner'],
+        ['orchestrator', 'Edit', { file_path: file }, 'gate.owner'],
+        ['orchestrator', 'Bash', { command: `rm ${file}` }, 'gate.owner'],
+        ['job', 'Edit', { file_path: file }, 'gate'],
+        ['job', 'Bash', { command: `rm ${file}` }, 'gate'],
+        ['orchestrator', 'Bash', { command: 'gh pr merge 1' }, 'gate'],
+      ])) {
+        await runGateHook({
+          scope,
+          configFile,
+          stdin: hookInput(tool, input),
+          env: { VESPIARY_URL: api.url, VESPIARY_TOKEN: 'vsp_good' },
+        });
+        const sent = approvalCalls().at(-1);
+        assert.equal(sent?.body.kind, kind, `${scope}: ${sent?.body.summary}`);
+      }
+    });
+
     it('reports its audit entry to the daemon instead of writing the log, which an isolated job cannot see', async () => {
       const logged = await readFile(auditLog, 'utf8');
       const result = await run('gh pr merge 2');

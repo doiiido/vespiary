@@ -1,12 +1,34 @@
 import { can } from '#access/index.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 
-import { SYSTEM_UPDATE_KIND } from './constants.mjs';
+import {
+  CATALOG_APPROVAL_KINDS,
+  GATE_OWNER_KIND,
+  ISSUE_WRITE_KIND,
+  SYSTEM_UPDATE_KIND,
+} from './constants.mjs';
 import { isDecision } from './decision-input.mjs';
 import { decisionDetail } from './decisions.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Approval, ApprovalDecision } from './types.d.ts' */
+
+/**
+ * Whether an approval's kind leaves it to owners, whoever else may approve in
+ * its project.
+ *
+ * @param {Pick<Approval, 'kind'>} approval - The approval
+ * @returns {boolean} True when only an owner may decide it
+ */
+export const isForOwners = ({ kind }) =>
+  [
+    ...CATALOG_APPROVAL_KINDS,
+    ISSUE_WRITE_KIND,
+    GATE_OWNER_KIND,
+    // What a review files when it is stuck, or out of rounds.
+    'approval',
+    'review-cap',
+  ].includes(kind);
 
 /**
  * Checks the requester ban and flags the one exception for the audit log.
@@ -45,12 +67,6 @@ export const checkSelfDecision = (approval, row, decision) => {
 /** @param {Approval} approval - Pending action
  * @param {ApprovalDecision} decision - Authenticated choice */
 function checkReviewDecision(approval, decision) {
-  if (
-    ['approval', 'review-cap'].includes(approval.kind) &&
-    !can(decision, 'instance.owner')
-  ) {
-    throw forbidden('Only owners can decide review escalations');
-  }
   if (
     decision.reviewChoice &&
     (!decision.approve || approval.kind !== 'approval')

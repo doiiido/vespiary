@@ -33,7 +33,8 @@ for (const driver of DRIVERS) {
       assert.equal(remote.hasSecret, true);
       assert.equal(remote.hostKey, null);
       assert.doesNotMatch(JSON.stringify(remote), /PRIVATE KEY/);
-      const creds = await t.services.fileRemotes.revealCredentials('web');
+      const { credentials: creds } =
+        await t.services.fileRemotes.getWithCredentials('web');
       assert.equal(creds.privateKey, FAKE_PRIVATE_KEY);
 
       const pinned = await t.services.fileRemotes.pin('web', {
@@ -49,7 +50,8 @@ for (const driver of DRIVERS) {
       });
       assert.equal(moved.hostKey, null, 'a new host drops the old pin');
       assert.equal(moved.auth, 'password');
-      const after = await t.services.fileRemotes.revealCredentials('web');
+      const { credentials: after } =
+        await t.services.fileRemotes.getWithCredentials('web');
       assert.deepEqual(after, { password: 'pw' });
       assert.ok(t.eventsOf('source.updated').length >= 3);
     });

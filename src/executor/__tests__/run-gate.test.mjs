@@ -225,6 +225,19 @@ describe('a failed check', () => {
     assert.doesNotMatch(prompt, /✖ second \(1ms\)/);
   });
 
+  it('takes an output of just the kept length as whole', async () => {
+    const printed = '✖ first (1ms)\n'.padEnd(48 * 1024, 'ok\n');
+    const { error } = await runCheck(printed);
+    assert.match(error, /Failed tests:\n✖ first \(1ms\)\n/);
+  });
+
+  it('shows nothing of a long line that lost its start', async () => {
+    // What is kept starts right after the word that says what the line holds.
+    const kept = `${'x'.repeat(48 * 1024 - 20)}Pa55phraseQwertyuiop`;
+    const { stored, prompt } = await runCheck(`password: ${kept}`);
+    assert.doesNotMatch(stored + prompt, /Pa55phrase/);
+  });
+
   it('shows the end of an output without test names', async () => {
     const { error, prompt } = await runCheck(
       `${'ok\n'.repeat(9000)}src/a.ts(3,1): error TS1005: ';' expected.\n`

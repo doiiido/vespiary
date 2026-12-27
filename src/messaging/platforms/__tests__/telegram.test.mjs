@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+/** @import { RequestListener } from 'node:http' */
+/** @import { TestContext } from 'node:test' */
+/** @import { AddressInfo } from 'node:net' */
 /** @import { ScopedKv } from '../../types.d.ts' */
 import { describe, it } from 'node:test';
+
+import { waitUntil } from '#test/wait.mjs';
 
 import { SUBMISSION_TIMEOUT_MS } from '../../constants.mjs';
 import { createPlatform } from '../telegram.mjs';
@@ -41,6 +48,12 @@ function fakeGrammy(options = {}) {
       this.finish = null;
       this.botInfo = /** @type {any} */ (null);
       this.api = {
+        config: {
+          /** @param {any} transformer */
+          use: transformer => {
+            this.transformer = transformer;
+          },
+        },
         /**
          * @param {any[]} args
          * @returns {Promise<{ message_id: number; }>}
@@ -160,6 +173,24 @@ async function setup(...args) {
   return created;
 }
 
+/**
+ * A web server on this machine, closed after the test.
+ *
+ * @param {TestContext} t
+ * @param {RequestListener} listener
+ * @returns {Promise<string>} The server's address
+ */
+async function serve(t, listener) {
+  const server = createServer(listener).listen(0, '127.0.0.1');
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  await once(server, 'listening');
+  const { port } = /** @type {AddressInfo} */ (server.address());
+  return `http://127.0.0.1:${port}`;
+}
+
 describe('telegram platform', () => {
   it('connects with long polling and reports the bot account', async () => {
     const { fake, platform } = await setup();
@@ -214,12 +245,75 @@ describe('telegram platform', () => {
     );
   });
 
+  it('refuses an address without http:// or https://', async () => {
+    const { fake, platform } = await setup(undefined, {
+      apiRoot: 'bots.example:8081',
+    });
+    assert.deepEqual(
+      [platform.status().status, platform.status().detail],
+      ['error', 'apiRoot must start with http:// or https://']
+    );
+    assert.equal(fake.bot(), null);
+  });
+
+  it('does not follow a redirect with the token', async t => {
+    const limit = new AbortController();
+    t.mock.method(AbortSignal, 'timeout', () => limit.signal);
+    /** @type {(string | undefined)[]} */
+    const leaked = [];
+    const other = await serve(t, ({ url }, response) => {
+      leaked.push(url);
+      response.end(JSON.stringify({ ok: true, result: BOT }));
+    });
+    let redirects = 0;
+    const apiRoot = await serve(t, ({ url }, response) => {
+      redirects += 1;
+      response.writeHead(308, { location: `${other}${url}` }).end();
+    });
+    // With the real grammY, which follows redirects of its own accord.
+    const platform = createPlatform(
+      platformOptions(
+        { platform: 'telegram', options: { apiRoot } },
+        { secrets: { botToken: '123:abc' } }
+      )
+    );
+    const started = platform.start();
+    await waitUntil(() => redirects > 1 || leaked.length > 0);
+    limit.abort();
+    await started;
+    await platform.stop();
+    assert.deepEqual(leaked, []);
+  });
+
+  it('keeps the token and the login out of the error of a failed request', async () => {
+    const { fake } = await setup();
+    const failed = {
+      error: new Error(
+        'request to https://bot:hidden@bots.example/bot123:abc/getMe failed'
+      ),
+    };
+    const fail = async () => {
+      throw failed;
+    };
+    await assert.rejects(
+      fake.bot().transformer(fail, 'getMe', {}),
+      thrown => thrown === failed
+    );
+    assert.equal(
+      failed.error,
+      'request to https://bots.example/bot[redacted]/getMe failed'
+    );
+  });
+
   it('sends every call to a self-hosted Bot API server', async t => {
     const { fake, seen } = await setup(undefined, {
       apiRoot: 'https://bots.example/',
     });
     assert.deepEqual(fake.bot().config, {
-      client: { apiRoot: 'https://bots.example' },
+      client: {
+        apiRoot: 'https://bots.example',
+        baseFetchConfig: { redirect: 'error' },
+      },
     });
     const fetched = t.mock.method(
       globalThis,

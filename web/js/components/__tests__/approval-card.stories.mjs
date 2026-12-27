@@ -521,6 +521,35 @@ export const GatedCommand = {
   },
 };
 
+/**
+ * An agent's question about Vespiary itself: only an owner answers.
+ *
+ * @type {StoryObj<typeof ApprovalCard>}
+ */
+export const GatedOwnerCommand = {
+  parameters: {
+    rights: { admin: false, actions: ['approve'], projects: null },
+  },
+  args: {
+    approval: approval({
+      kind: 'gate.owner',
+      requestedBy: 'token:orchestrator',
+      summary: 'Vespiary administration: vespiary people add Eve --role owner',
+      detail: {
+        scope: 'orchestrator',
+        tool: 'Bash',
+        command: 'vespiary people add Eve --role owner',
+      },
+    }),
+    withdraw: false,
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText('Only an owner can decide', { selector: '.badge' })
+    ).toBeVisible();
+  },
+};
+
 /** @type {StoryObj<typeof ApprovalCard>} */
 export const JobApproval = {
   args: {

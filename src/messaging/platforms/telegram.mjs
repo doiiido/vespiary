@@ -1,4 +1,5 @@
 import { forbidden, invalid, unavailable } from '#core/errors.mjs';
+import { scrubError } from '#core/scrub.mjs';
 import { redactUserinfo } from '#core/url.mjs';
 
 import { SUBMISSION_TIMEOUT_MS, TELEGRAM_API_ROOT } from '../constants.mjs';
@@ -14,7 +15,7 @@ import {
   plain,
 } from './telegram-events.mjs';
 
-/** @import { Bot, BotError, Context } from 'grammy' */
+/** @import { Bot, BotError, Context, Transformer } from 'grammy' */
 /**
  * @import {
  *   Chat,
@@ -53,6 +54,7 @@ const REACTION_MAP = new Map([['📨', '👀']]);
 const ALLOWED_REACTIONS = new Set(['👍', '👎', '👀', '👌', '🔥', '🎉']);
 const PARSE_ERROR = /parse entities/i;
 const MENTION_UNSAFE = /[<>&"]/g;
+const HTTP_ADDRESS = /^https?:\/\//i;
 
 /**
  * A native signal for grammY, which accepts it but types signals using
@@ -63,6 +65,27 @@ const MENTION_UNSAFE = /[<>&"]/g;
  */
 const asGrammySignal = signal =>
   /** @type {Parameters<Bot['init']>[0]} */ (/** @type {unknown} */ (signal));
+
+/**
+ * Masks the address in the error of a failed request: it holds the bot token
+ * and maybe a login, and such errors are logged.
+ *
+ * @type {Transformer}
+ */
+const maskAddress = async (call, method, payload, signal) => {
+  try {
+    const answer = await call(method, payload, signal);
+
+    return answer;
+  } catch (error) {
+    const failure = /** @type {{ error: unknown }} */ (error);
+
+    // The same error, since grammY retries only its own class.
+    failure.error = scrubError(failure.error);
+
+    throw failure;
+  }
+};
 
 /**
  * Telegram through grammY, long polling (no public URL). The bot must be a
@@ -123,7 +146,14 @@ class TelegramPlatform extends PlatformBase {
    * @returns {Promise<void>}
    */
   async start() {
+    const { apiRoot, token } = this.#files;
     let library = this.#lib;
+
+    if (!HTTP_ADDRESS.test(apiRoot)) {
+      this.setStatus('error', 'apiRoot must start with http:// or https://');
+
+      return;
+    }
 
     if (!library) {
       library = await import('grammy');
@@ -132,11 +162,13 @@ class TelegramPlatform extends PlatformBase {
     this.setStatus('connecting');
 
     /** @type {Bot} */
-    const bot = new library.Bot(this.#files.token, {
-      client: { apiRoot: this.#files.apiRoot },
+    const bot = new library.Bot(token, {
+      // A redirect would take the token and the messages to another server.
+      client: { apiRoot, baseFetchConfig: { redirect: 'error' } },
     });
 
     this.#bot = bot;
+    bot.api.config.use(maskAddress);
     bot.catch((/** @type {BotError} */ error) =>
       this.#log.warn({ err: error.error ?? error }, 'telegram update failed')
     );

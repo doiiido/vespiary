@@ -1,7 +1,8 @@
-import { accessFor, projectResource } from '#access/index.mjs';
+import { accessFor, can, projectResource } from '#access/index.mjs';
 import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { cutMark, cutText } from '#core/text.mjs';
+import { isForOwners } from '#services/approval-decision.mjs';
 import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
 import { isDecision, mayChoose } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
@@ -201,7 +202,8 @@ const decisionNotice = (approval, publicUrl, overdue) => {
 
 /**
  * Who an approval mentions: everyone allowed to approve, by role or by their
- * own permissions, and nobody whose own permissions took it away.
+ * own permissions, and nobody whose own permissions took it away. One for
+ * owners mentions nobody else, who could not answer it.
  *
  * @param {Services} services - People access
  * @param {Approval} approval - Pending approval
@@ -215,6 +217,7 @@ const approvers = async (services, approval) => {
   );
   return people
     .filter(person => !isDecision(approval) || mayChoose(person))
+    .filter(person => !isForOwners(approval) || can(person, 'instance.owner'))
     .map(person => person.id);
 };
 

@@ -8,7 +8,11 @@ import { toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
 import { expireRow } from './approval-expiry.mjs';
-import { createApprovalSchema, scrubApproval } from './approval-input.mjs';
+import {
+  createApprovalSchema,
+  gateKind,
+  scrubApproval,
+} from './approval-input.mjs';
 import { get } from './approval-read.mjs';
 import { personPrincipal, record } from './audit.mjs';
 import {
@@ -17,6 +21,7 @@ import {
   APPROVAL_SHORT_REF_ATTEMPTS,
   APPROVAL_SHORT_REF_LENGTH,
   DECISION_KIND,
+  GATE_OWNER_KIND,
   SYSTEM_APPROVAL_KINDS,
 } from './constants.mjs';
 
@@ -82,12 +87,17 @@ const assertJobExists = async ({ store }, jobId) => {
 /**
  * Masks what a caller asks for. A command that masking would hide a part of is
  * refused instead: whoever asked may run all of it after a yes. So is one
- * whose token the gate hook of an older satellite has masked itself.
+ * whose token the gate hook of an older satellite has masked itself. That hook
+ * also files a question for owners as `gate`, which is put right here.
  *
  * @param {z.output<typeof createApprovalSchema>} data - Validated input
  * @returns {void}
  */
 const scrubRequest = data => {
+  // Before masking, which could take a reason with it.
+  if (data.kind === 'gate') {
+    data.kind = gateKind(data.detail);
+  }
   const { command } = data.detail;
   scrubApproval(data);
 
@@ -99,7 +109,8 @@ const scrubRequest = data => {
   }
   if (
     data.detail.command !== command ||
-    (data.kind === 'gate' && MASKED_TOKEN.test(command))
+    (['gate', GATE_OWNER_KIND].includes(data.kind) &&
+      MASKED_TOKEN.test(command))
   ) {
     throw invalid(
       `an approver would not see the whole command, only: ${data.detail.command}. Leave out what looks like a secret`

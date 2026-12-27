@@ -453,9 +453,41 @@ const capPatch = patch => {
 };
 
 /**
+ * Whether git compares a path as binary.
+ *
+ * @param {DiffDeps} deps - git
+ * @param {string} plain - The diff repository
+ * @param {SourceWrite} write - The write
+ * @param {{ file: WriteFile | undefined, path: string }} target - The path, and
+ * its listed file: the old path of a rename has none, so git is asked about it
+ * @returns {Promise<boolean>} Whether it is binary
+ */
+const isBinary = async (deps, plain, write, { file, path }) => {
+  if (file) {
+    return file.binary;
+  }
+
+  const stats = await runPlain(deps, plain, [
+    'diff',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--numstat',
+    '-z',
+    '--no-renames',
+    write.baseCommit,
+    write.headCommit,
+    '--',
+    path,
+  ]);
+
+  return parseNumstat(stats).some(item => item.path === path && item.binary);
+};
+
+/**
  * The unified diff of one of a write's files. The path must be one the
  * write changes, exactly; any other is not found. A rename's diff covers
- * both of its paths.
+ * both of its paths. Whether the file is binary comes from `--numstat`: a
+ * line of the patch can read as if git said so.
  *
  * @param {DiffDeps} deps - git, paths and the node id
  * @param {DiffProject} project - The write's project
@@ -488,7 +520,6 @@ export const fileDiff = async (deps, project, write, path) => {
     status,
     ...(rename && { oldPath: rename.oldPath }),
   };
-
   if (sizes[0] + sizes[1] > MAX_DIFF_INPUT_BYTES) {
     return {
       ...described,
@@ -498,22 +529,25 @@ export const fileDiff = async (deps, project, write, path) => {
     };
   }
 
+  const binary = await isBinary(deps, plain, write, { file, path });
+
+  if (binary) {
+    return { ...described, binary, truncated: false, patch: '' };
+  }
+
+  // The old path of a rename can now be a folder, whose files would come before
+  // this one and leave it out of a patch that is cut.
   const raw = await runPlain(deps, plain, [
     'diff',
     '--no-color',
     '--no-ext-diff',
     '--no-textconv',
-    rename ? '-M' : '--no-renames',
+    ...(rename ? ['-M', `--rotate-to=${path}`] : ['--no-renames']),
     write.baseCommit,
     write.headCommit,
     '--',
     ...paths,
   ]);
-  const binary = /^Binary files .* differ$/mu.test(raw) || raw.includes('\0');
-
-  if (binary) {
-    return { ...described, binary: true, truncated: false, patch: '' };
-  }
 
   const markdown = await markdownPreview(args => runPlain(deps, plain, args), {
     path,

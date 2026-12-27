@@ -557,6 +557,11 @@ it('lists a decision only for people who may choose an option', async () => {
     requestedBy: 'orchestrator',
     timeoutSec: 60,
   });
+  const gated = await s.approvals.create({
+    kind: 'gate.owner',
+    summary: 'Vespiary administration: vespiary people ls',
+    requestedBy: 'token:orchestrator',
+  });
   /**
    * @param {typeof owner} person - The reader
    * @returns {Promise<(string | undefined)[]>}
@@ -576,11 +581,16 @@ it('lists a decision only for people who may choose an option', async () => {
     );
     return inbox.items
       .map(row => row.ref)
-      .filter(ref => ref === decision.ref || ref === command.ref)
+      .filter(ref =>
+        [decision, command, gated].some(known => known.ref === ref)
+      )
       .toSorted();
   };
   const ownerRefs = await refsFor(owner);
-  assert.deepEqual(ownerRefs, [command.ref, decision.ref].toSorted());
+  assert.deepEqual(
+    ownerRefs,
+    [command.ref, decision.ref, gated.ref].toSorted()
+  );
   const approverRefs = await refsFor(approver);
   assert.deepEqual(approverRefs, [command.ref]);
 });

@@ -9,7 +9,7 @@ import { rootProblem } from '#sources/names.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
-import { refToId } from './secrets.mjs';
+import { decrypt, refToId } from './secrets.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { FileRemote, HostKey, RemoteCredentials } from '#sources/types.d.ts' */
@@ -428,17 +428,36 @@ const pin = async (deps, idOrName, { key, by }) => {
 };
 
 /**
- * In-process only: a remote's private key or password.
+ * In-process only: a remote with its private key or password. One statement
+ * reads both, or a move in between would pair the old server with the new
+ * server's credential.
  *
- * @param {FileRemotesDeps} deps - The store and secrets
+ * @param {FileRemotesDeps} deps - The store and master key
  * @param {string} idOrName - The id or name
- * @returns {Promise<RemoteCredentials>} Its credentials
+ * @returns {Promise<{ remote: FileRemote, credentials: RemoteCredentials }>}
+ * The remote and its credentials
  */
-const revealCredentials = async (deps, idOrName) => {
-  const row = await getRow(deps, idOrName);
-  const text = await deps.secretsService.resolve(row.secret_ref ?? null);
+const getWithCredentials = async (deps, idOrName) => {
+  const row = await deps.store.get(
+    `SELECT r.*, s.id AS secret_id, s.nonce, s.ciphertext, s.tag
+     FROM file_remotes r LEFT JOIN secrets s ON r.secret_ref = 'secret:' || s.id
+     WHERE r.id = ? OR r.name = ?`,
+    [idOrName, idOrName]
+  );
 
-  return fromJson(text, {});
+  if (!row) {
+    throw notFound(`file remote ${idOrName} not found`);
+  }
+
+  if (row.secret_ref && !row.secret_id) {
+    throw notFound(`file remote ${row.name}: its credential is missing`);
+  }
+
+  const text = row.secret_id
+    ? decrypt(deps, { ...row, id: row.secret_id }).toString('utf8')
+    : null;
+
+  return { remote: toRemote(row), credentials: fromJson(text, {}) };
 };
 
 /**
@@ -499,8 +518,8 @@ const remove = async (deps, idOrName) => {
  *
  * @param {FileRemotesDeps} deps - The store, transactor, clock and secrets
  * @returns {BoundOperations<{ list: typeof list, get: typeof get, create:
- * typeof create, update: typeof update, pin: typeof pin, revealCredentials:
- * typeof revealCredentials, usedBy: typeof usedBy, remove: typeof remove }>}
+ * typeof create, update: typeof update, pin: typeof pin, getWithCredentials:
+ * typeof getWithCredentials, usedBy: typeof usedBy, remove: typeof remove }>}
  * The remote operations bound to these dependencies.
  */
 export const createFileRemotesService = deps =>
@@ -510,7 +529,7 @@ export const createFileRemotesService = deps =>
     create,
     update,
     pin,
-    revealCredentials,
+    getWithCredentials,
     usedBy,
     remove,
   });

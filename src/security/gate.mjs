@@ -3,7 +3,7 @@ import { text } from 'node:stream/consumers';
 
 import { actorName } from '#core/actors.mjs';
 import { shellJoin } from '#core/shell.mjs';
-import { scrubApproval } from '#services/approval-input.mjs';
+import { gateKind, scrubApproval } from '#services/approval-input.mjs';
 
 import { requestApproval } from './approval-client.mjs';
 import { writeAudit } from './audit.mjs';
@@ -135,7 +135,7 @@ const askForApproval = async ({ verdict, call, config, scope, server }) => {
   }
 
   const request = {
-    kind: 'gate',
+    kind: gateKind({ scope, why: verdict.why }),
     summary: `${verdict.why}: ${summarize(command)}`,
     detail: {
       scope,
