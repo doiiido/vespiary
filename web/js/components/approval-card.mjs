@@ -252,7 +252,9 @@ const Decisions = ({ approval: a, main, denied, onDecide, effect }) => {
   const dismiss = action(
     'dismiss',
     'Dismiss',
-    'Close it without answering. Nothing is approved'
+    'Close it without answering. Nothing is approved',
+    // A review's row is full: a fifth labelled button takes a line of its own.
+    review ? 'close' : undefined
   );
   const lock =
     denied &&
