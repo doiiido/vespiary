@@ -10,6 +10,7 @@ All notable changes to Vespiary are listed here.
   four retries, Vespiary keeps the commit on the node, alerts the owner and frees the job slot.
   Update the primary first, then the workers.
   For CLI logins that depend on a desktop session, see [Git accounts](docs/cli.md).
+- Fixed tests that failed in reviews with long scratch paths or a read-only system temp folder.
 
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
