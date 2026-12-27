@@ -584,8 +584,8 @@ Every landing approval links to the change on the Git host, or says that Vespiar
 queue builds the address from the project's source and its own commit ids, never from what an agent
 wrote. Vespiary never sends that address in chat, not even in a private message or a reminder. Open
 the dashboard to see the change, and do not rely on an address in a chat message. What the
-orchestrator says about a landing is quoted or labelled as its words and shown as plain text without
-links. Chat apps do not get it.
+orchestrator says about a landing is quoted or labelled as its words and shown without
+links; the dashboard formats only its `code` and bold. Chat apps do not get it.
 A review, message or check report alone cannot authorize an update. A standing grant trusts
 the integration executor and review workflow for its duration, and whoever can queue a review: the
 orchestrator and `operator` MCP clients can. The grant ends by itself when a setting changes that

@@ -103,12 +103,12 @@
   margin-block-start: 0.75rem;
   padding-block-end: 0.5rem;
 }
-/* Both halves sit straight on the card: a fill or a frame here would compete
- * with the boxes of the choices. */
+/* What is asked is framed like the choices beside it, without a fill. */
 .approval-split > .disclosure-body {
   align-self: start;
   margin-top: 0;
-  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   background: none;
 }
 .approval-answer {

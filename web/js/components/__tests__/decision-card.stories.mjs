@@ -326,7 +326,11 @@ export const Landing = {
     await expect(canvas.getAllByRole('heading')).toHaveLength(1);
     await expect(canvas.queryByRole('img', { name: 'image' })).toBeNull();
     const quote = canvas.getByText(/Fixes the project picker/);
-    await expect(quote.textContent).toBe(args.approval.detail.context);
+    await expect(quote.textContent).toBe(
+      args.approval.detail.context.replaceAll('`', '')
+    );
+    await expect(quote.querySelectorAll('code')).toHaveLength(2);
+    await expect(quote.querySelector('a, img, h1')).toBeNull();
     await expect(quote.previousElementSibling).toHaveTextContent(
       'From the orchestrator'
     );
