@@ -321,7 +321,9 @@ export const NetworkFailure = {
     },
   },
   play: async ({ canvas, args }) => {
-    const button = canvas.getByText('Sign in again');
+    const button = canvas.getByRole('button', {
+      name: 'Sign in again to Work',
+    });
     await expect(button).not.toHaveClass('primary');
     await userEvent.click(button);
     await expect(args.onLogin).toHaveBeenCalledWith(args.account);
@@ -425,7 +427,10 @@ export const PhoneCards = {
         actions.clientWidth
       );
     }
-    await expect(canvas.getByRole('button', { name: 'More' })).toBeVisible();
+    // Signed in, both rows have more actions than a phone shows.
+    for (const more of canvas.getAllByRole('button', { name: 'More' })) {
+      await expect(more).toBeVisible();
+    }
   },
 };
 

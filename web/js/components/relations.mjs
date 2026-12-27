@@ -121,7 +121,20 @@ export function SpawnAction({ job, sub, finding, findingKey, label }) {
     }
     set(false);
   }
-  return html`<button type="button" onClick=${() => set(true)}>${label ?? action}</button>
+  // A finding's button keeps its words; the card's own two are icons.
+  return html`${
+    label
+      ? html`<button type="button" onClick=${() => set(true)}>${label}</button>`
+      : html`<button
+          type="button"
+          class="icon"
+          aria-label=${action}
+          title=${action}
+          onClick=${() => set(true)}
+        >
+          <${Icon} name=${sub ? 'fork' : 'followup'} />
+        </button>`
+  }
 <${Modal} title=${action} open=${open} onClose=${() => set(false)}>
 <label>${sub ? 'One title per line' : 'Title'}<textarea rows=${sub ? 4 : 1} value=${title} onInput=${(/** @type {any} */ e) => setTitle(e.target.value)} /></label>
 <label>Prompt<textarea rows="6" value=${prompt} onInput=${(/** @type {any} */ e) => setPrompt(e.target.value)} /></label>

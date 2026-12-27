@@ -4,6 +4,7 @@ import {
   useAccountState,
   AccountStatus,
   SignInButton,
+  signInLeads,
   TestButton,
 } from '../../components/account-status.mjs';
 import { providerActions } from '../../components/agent-default.mjs';
@@ -82,6 +83,9 @@ const AccountControls = ({
       reload();
     }
   };
+  const signs = isAdmin() && canSignIn(account) && onReview !== null;
+  const again = !needsSignIn(account, state);
+  const renews = signs && !onReview && !signInLeads(account, again);
   const login = onReview
     ? html`<${ActionButton}
         opensDialog=${true}
@@ -91,12 +95,12 @@ const AccountControls = ({
       >`
     : html`<${SignInButton}
         account=${account}
-        again=${!needsSignIn(account, state)}
+        again=${again}
         onLogin=${onLogin}
       />`;
   return html`<${CardActions}
     stacked
-    leading=${isAdmin() && canSignIn(account) && onReview !== null && login}
+    leading=${signs && !renews && login}
     remove=${html`<${ActionButton}
       class="small icon danger"
       label=${`Remove ${account.label}`}
@@ -105,6 +109,7 @@ const AccountControls = ({
       ><${Icon} name="trash"
     /><//>`}
   >
+    ${renews && html`<${CardAction} label=${`Sign in again to ${account.label}`} icon="login" opensDialog onClick=${() => onLogin(account)} />`}
     ${
       isAdmin() &&
       html`${providerActions({ provider: account.provider, reload })}

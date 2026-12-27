@@ -1,4 +1,8 @@
-import { needsSignIn, SignInButton } from '../../components/account-status.mjs';
+import {
+  needsSignIn,
+  SignInButton,
+  signInLeads,
+} from '../../components/account-status.mjs';
 import {
   AgentDefault,
   providerActions,
@@ -251,13 +255,31 @@ const agentActions = (item, reload, denied) => {
  * @param {any} item - The integration
  * @param {()=>void} reload - Refresh after a change
  * @param {string|null} reason - Reason to review terms first
- * @param {(item:any)=>void} onSignIn - Reconnect the integration
  * @returns {Markup} Actions between recovery and testing
  */
-const managementActions = (item, reload, reason, onSignIn) => html`
+const managementActions = (item, reload, reason) => html`
   ${item.group === 'agent' ? isAdmin() && agentActions(item, reload, reason) : item.status !== 'needs_setup' && html`<${CardAction} label=${`Open ${GROUP_TITLES[item.group]}`} icon="link" denied=${reason} onClick=${() => navigate(sectionPath(sectionOf(item.group)))} />`}
-  ${item.group !== 'agent' && item.signIn && !needsSignIn(item) && item.status !== 'disabled' && html`<${CardAction} label=${`Sign in again to ${item.name}`} icon="login" opensDialog denied=${reason} onClick=${() => onSignIn(item)} />`}
 `;
+
+/**
+ * Where a card offers sign-in: the labelled button when something waits on it,
+ * an icon action to sign in again, or neither.
+ *
+ * @param {any} item - The integration
+ * @param {boolean} blocked - Whether terms need a review first
+ * @param {boolean} required - Whether it has no working sign-in
+ * @returns {{ leads: boolean, renews: boolean }} Which to show
+ */
+const signInPlace = (item, blocked, required) => {
+  const agent = item.group === 'agent';
+  const offered =
+    !blocked && Boolean(item.signIn) && (agent ? isAdmin() : true);
+  const leads = offered && signInLeads(item, !required);
+  return {
+    leads,
+    renews: offered && !leads && (agent || item.status !== 'disabled'),
+  };
+};
 
 /**
  * One integration as a card: its kind, status, what uses it, and its
@@ -279,8 +301,7 @@ export const IntegrationItem = ({
   const manage = sectionPath(sectionOf(item.group));
   const blocked = needsReview(item);
   const required = needsSignIn(item);
-  const showLogin =
-    !blocked && item.signIn && (item.group === 'agent' ? isAdmin() : required);
+  const { leads, renews } = signInPlace(item, blocked, required);
   const reason = blocked
     ? 'Review the current terms before testing or managing this integration.'
     : null;
@@ -289,7 +310,8 @@ export const IntegrationItem = ({
     kind=${item.kind}
     group=${item.group}
     name=${item.name}
-    description=${html`${check}<${InlineCode} text=${describeIntegration(item)} />`}
+    select=${check}
+    description=${html`<${InlineCode} text=${describeIntegration(item)} />`}
     status=${blocked && item.status !== 'disabled' ? { label: 'Needs terms review', tone: 'warn', icon: 'alert' } : integrationStatus(item.status)}
   >
     ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
@@ -299,21 +321,20 @@ export const IntegrationItem = ({
     </p>
     ${item.group === 'agent' && html`<${AgentDefault} provider=${item.kind} />`}
     <${TermsStatus} item=${item} reload=${reload} />
+    ${
+      leads &&
+      html`<div class="terms-callout row">
+        <${Icon} name="alert" /><strong>Sign-in needed</strong>
+        <${SignInButton} account=${item} onLogin=${onSignIn} />
+      </div>`
+    }
     <${CardActions}
       stacked=${item.group === 'agent'}
       remove=${item.removable && html`<${ActionButton} class="small icon danger" label=${`Disconnect ${item.name}`} denied=${reason} opensDialog onClick=${() => disconnect(item, reload)}><${Icon} name="trash" /><//>`}
-      leading=${html` ${blocked ? null : html`<${NextStep} item=${item} manage=${manage} onPair=${onPair} />`}
-      ${
-        showLogin
-          ? html`<${SignInButton}
-              account=${item}
-              again=${!required}
-              onLogin=${onSignIn}
-            />`
-          : null
-      }`}
+      leading=${blocked ? null : html`<${NextStep} item=${item} manage=${manage} onPair=${onPair} />`}
     >
-      ${managementActions(item, reload, reason, onSignIn)}
+      ${managementActions(item, reload, reason)}
+      ${renews && html`<${CardAction} label=${item.group === 'agent' ? 'Sign in again' : `Sign in again to ${item.name}`} icon="login" opensDialog onClick=${() => onSignIn(item)} />`}
       <${CardAction}
         label=${`Test ${item.name}`}
         icon="check"

@@ -51,6 +51,25 @@
 .integration-card p {
   margin: 0;
 }
+/* Selecting: the checkbox sits in the corner opposite the icon, and a chosen
+   card is outlined. */
+.integration-card:has(> .integration-select) {
+  position: relative;
+}
+.integration-select {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
+}
+.integration-select input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+}
+.integration-card:has(> .integration-select input:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
 /* A kind to pick: its name is the button, and the button's ::after covers the
    card, so a click anywhere picks it and the card shows the focus. */
 .integration-card.pickable {

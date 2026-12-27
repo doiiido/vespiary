@@ -52,6 +52,9 @@
 .stack-step > span .badge {
   margin-inline: 0.35rem 0;
 }
+.stack-link strong {
+  font-size: 0.88rem;
+}
 .stack-step small {
   display: block;
   color: var(--muted);

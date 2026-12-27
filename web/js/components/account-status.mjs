@@ -178,20 +178,36 @@ export const accountMethod = ({ provider, authKind }) =>
   ].join(' · ');
 
 /**
+ * A sign-in gets the labelled button only when something waits on it: the
+ * account has no working sign-in, or the orchestrator is stopped for one.
+ * Signing in again is otherwise one more icon action.
+ *
+ * @param {any} account - The account
+ * @param {boolean} again - Whether it is already signed in
+ * @returns {boolean} Whether to show the labelled button
+ */
+export const signInLeads = (account, again) => {
+  const current = status.value;
+  const session = current?.orchestrator;
+  return (
+    !again ||
+    Boolean(
+      session?.state === 'needs_login' &&
+      session.nodeId === current?.node?.id &&
+      session.accountId &&
+      session.accountId === (account.ref ?? account.id)
+    )
+  );
+};
+
+/**
  * Open a guided sign-in for this account.
  *
  * @param {{ account: any, again?: boolean, onLogin: (account: any) => void }} props - Account and dialog opener
  * @returns {Markup} The button
  */
 export const SignInButton = ({ account, onLogin, again = false }) => {
-  const current = status.value;
-  const session = current?.orchestrator;
-  const waiting =
-    session?.state === 'needs_login' &&
-    session.nodeId === current?.node?.id &&
-    session.accountId &&
-    session.accountId === (account.ref ?? account.id);
-  const primary = !again || waiting;
+  const primary = signInLeads(account, again);
   const label = primary ? 'Sign in' : 'Sign in again';
   return html`<button
     type="button"
