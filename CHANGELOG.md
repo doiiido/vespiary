@@ -7,6 +7,8 @@ All notable changes to Vespiary are listed here.
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
+- Alerts explains empty results for each filter. Select mode uses a dedicated checkbox column
+  on desktop and phone layouts.
 
 ## 0.1.1 (2026-12-27)
 
