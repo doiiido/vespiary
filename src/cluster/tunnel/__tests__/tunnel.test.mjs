@@ -1,3 +1,4 @@
+/** @import {z} from 'zod' */
 /** @import { TokenRole, NodeInfo } from '#services/models.d.ts' */
 /** @import { PrimaryInfo } from '../../types.d.ts' */
 /** @import { ToolResult } from '#mcp/types.d.ts' */
@@ -80,7 +81,7 @@ const closeCode = async ws => {
  *
  * @param {string} method
  * @param {string} path
- * @returns {{ type: 'request'; id: number; method: 'POST' | 'GET'; path: string; body?: unknown; } | { type: 'hello'; session: string; version: string; ops?: ('status' | 'files.ls' | 'files.stat' | 'health' | 'logs' | 'files.roots' | 'files.read' | 'files.write' | 'files.commit' | 'janitor.report' | 'janitor.run' | 'ci.observe' | 'ci.start' | 'ci.stop' | 'ci.release' | 'models.list' | 'models.pull' | 'models.remove')[] | undefined; } | { type: 'response'; id: number; ok: true; result: unknown; } | { type: 'response'; id: number; ok: false; error: { code: string; message: string; details?: unknown; }; retryHttps?: boolean | undefined; } | null}
+ * @returns {z.output<typeof nodeFrame>|null} Valid frame or null
  */
 const request = (method, path) =>
   parseFrame(

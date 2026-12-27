@@ -15,6 +15,7 @@ import {
   CI_OP_RESULTS,
   CI_OPS,
 } from '#runners/github/protocol.mjs';
+import { PROJECT_NAME } from '#services/projects.mjs';
 
 import { TUNNEL_LOG_BYTES } from '../constants.mjs';
 import {
@@ -73,6 +74,7 @@ export const TUNNEL_OPS = /** @type {const} */ ([
   'janitor.run',
   ...CI_OPS,
   ...MODEL_OPS,
+  'git.saved',
 ]);
 
 const frameId = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
@@ -176,6 +178,22 @@ export const OP_PARAMS = Object.freeze({
   'janitor.run': passSchema.extend({ runId: z.string().min(8).max(100) }),
   ...CI_OP_PARAMS,
   ...MODEL_OP_PARAMS,
+  'git.saved': z.strictObject({
+    jobId,
+    project: z.string().regex(PROJECT_NAME),
+    source: z.string().min(1).max(8192),
+    branch: z.string().regex(/^[\w./-]{1,256}$/),
+    commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
+    identity: z.string().regex(/^[a-f0-9]{64}$/),
+    // Also what the clone's remote branches hold.
+    whole: z.boolean(),
+    // -1 ends a transfer, -2 says that the commit is published.
+    offset: z
+      .number()
+      .int()
+      .min(-2)
+      .max(2 ** 31),
+  }),
 });
 
 /** What each op answers, checked on the primary before anyone sees it. */
@@ -208,6 +226,7 @@ export const OP_RESULTS = Object.freeze({
   'janitor.run': z.strictObject({ report: reportSchema }),
   ...CI_OP_RESULTS,
   ...MODEL_OP_RESULTS,
+  'git.saved': z.strictObject({ data: z.string().max(1398104).base64() }),
 });
 
 /**

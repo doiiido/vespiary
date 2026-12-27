@@ -331,7 +331,10 @@ the primary can reach it without a VPN or an open port on the node. What keeps t
   takes no paths and never touches data, keys or dirty worktrees. A node that hosts
   [GitHub Actions runners](#github-actions-runners) also reports its slots, starts and stops them,
   and fetches the runner version named, only for the slots its root-owned install lists and while
-  the primary leaves its `runners` capability on. A node
+  the primary leaves its `runners` capability on. To push a commit that a finished job left on the
+  satellite, the primary also reads that commit and its history, only from the project's own clone
+  and only while the repository identity and a ref of that job still match, and afterwards has the
+  recovery ref of that commit removed. A node
   names the calls it answers beyond the first tunnel's in its hello, and the primary sends it no
   other. A satellite
   also asks for and releases its jobs' [git grants](#git-accounts-and-signing)
@@ -1173,7 +1176,8 @@ daemon instead:
 | To                                              | Use                                                             |
 | ----------------------------------------------- | --------------------------------------------------------------- |
 | Push work that was saved but not pushed         | **Push again** on the job's page, or `vespiary jobs push <id>`  |
-| Get the work of a satellite's job to the host   | **Run again** on the job's page, or `vespiary queue again <id>` |
+| Recover a commit saved on a satellite           | **Push again** through the primary with the satellite connected |
+| Run a job again when there is no saved commit   | **Run again** on the job's page, or `vespiary queue again <id>` |
 | Remove idle worktrees and the files of old jobs | `vespiary janitor run`, then with `--apply`                     |
 | Compare or change what is on a branch           | A new job, or a clone of your own from the Git host             |
 
@@ -1184,6 +1188,10 @@ that one file, link or folder by its name, and not with Git.
 In a checkout, a job folder or Vespiary's clone, no check makes Git safe: never run it there. If the
 clone itself is broken, push what was not pushed as above, then move `repos/<project>` away while no
 job runs. The next job makes a new one.
+
+If a job needs file versions missing from a partial clone, enable
+[full Git clones](configuration.md#full-git-clones) for the project and retry the job.
+The daemon downloads the history with its own login. Leave the clone in place.
 
 #### After jobs you don't trust
 

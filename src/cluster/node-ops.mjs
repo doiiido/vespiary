@@ -4,6 +4,7 @@ import { readFrom } from '#core/file-follow.mjs';
 import { readTailOrGzipped } from '#core/file-tail.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
 import { VERSION } from '#core/version.mjs';
+import { savedPacks } from '#executor/saved-pack.mjs';
 import { nodeJanitorOps } from '#janitor/registry.mjs';
 import { nodeModelOps } from '#providers/local/registry.mjs';
 import { nodeCiOps } from '#runners/github/node-ops.mjs';
@@ -39,6 +40,7 @@ export const createNodeOps = ctx => {
 
   return {
     ...nodeFileShare(ctx),
+    'git.saved': savedPacks(ctx),
     ...nodeJanitorOps(ctx),
     ...nodeCiOps(ctx),
     ...nodeModelOps(ctx),

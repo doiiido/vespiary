@@ -16,6 +16,13 @@ All notable changes to Vespiary are listed here.
   from 0 to 100, matching words and tags, and why notes were included or left out.
   Job selection is unchanged. Update the primary for the new dashboard and preview details.
 
+- Update writable jobs before launch and publication when their target moves. The executor
+  combines independent Markdown list additions and resumes the same agent session for conflicts
+  when available. Shared list continuations need manual resolution. Automatic list merges
+  preserve owner review for test-only fixes. Rebase queues keep committed work linear
+  and review continuations from the commit they share with the target.
+  Queued and running jobs no longer show an earlier stale-base error. Update the primary
+  and each executor in either order. Both need the update for rebase queues.
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for
@@ -27,6 +34,20 @@ All notable changes to Vespiary are listed here.
   `vespiary jobs push <id>` or rerun affected satellite jobs.
 - Give automatic reviews a private pnpm store and private XDG directories during setup
   so installs can run without writing to shared caches. Update the nodes that run reviews.
+- Fixes and reviews that need an unpublished commit wait for the node that saved it, also after a
+  lost connection. Recovery alerts name that node. **Push again** and `vespiary jobs push <id>` can
+  recover a Git commit through the primary while the satellite is connected. Update the primary
+  first, then the satellites. Older satellites keep their work locally until upgraded.
+- Git jobs in a cluster and other jobs that push automatically now reject custom output branches at
+  enqueue. Omit `--branch` for a generated name. Retrying publication of earlier work on a custom
+  branch, or on the branch of unrelated work, uses the job's own generated branch and leaves that
+  branch alone.
+- Jobs that replay or merge branches can now read intermediate file versions in private Git
+  projects. Set [`providerOverrides.clone`](docs/configuration.md#full-git-clones) to `full` to
+  have the daemon fill in existing clones and keep them full. This also restores project history
+  after a shallow fetch and preserves shallow history from other repositories. The default stays
+  blobless.
+  Update all nodes in any order before enabling this option. Older executors ignore it.
 - Owners can sign in to agent accounts directly on both **Agents** and **Installed**, even
   after a previous successful check or a network error. The dashboard identifies the node
   handling sign-in and explains how to sign in elsewhere. Update the dashboard node first.

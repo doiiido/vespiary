@@ -4,6 +4,7 @@ import { LEASE_CANDIDATES, LEASE_TOKEN_BYTES } from '../../constants.mjs';
 import { parkTarget } from '../failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from '../fallbacks.mjs';
 import { avoidsNode, reviewHold } from '../holds.mjs';
+import { hasSource } from '../job-node.mjs';
 import { estimateMemory } from '../memory.mjs';
 import { schedulingMetadata } from '../metadata.mjs';
 import { reviewStopped } from '../review-stop.mjs';
@@ -27,6 +28,10 @@ import { findCandidates } from './candidates.mjs';
 const canClaim = async (deps, candidate, { nodeId, paused }) => {
   const avoids = await avoidsNode(deps, candidate, nodeId);
   if (avoids) {
+    return false;
+  }
+  const local = await hasSource(deps, candidate, nodeId);
+  if (!local) {
     return false;
   }
   const held = await reviewHold(deps, candidate, paused);
