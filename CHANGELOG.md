@@ -4,6 +4,9 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Checks in writable review exports can read Git history at the reviewed commit after
+  setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
+
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
