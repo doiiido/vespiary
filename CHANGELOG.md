@@ -11,6 +11,8 @@ All notable changes to Vespiary are listed here.
   on desktop and phone layouts.
 - The merge queue now checks GitHub rulesets even when classic checks are disabled and explains
   how to configure a base branch with no required checks. Update the primary first.
+- Review loop rounds scroll inside the job card and show up to four findings per round,
+  with **Show more** opening the rest in a dialog. Closing the dialog preserves follow-up drafts.
 
 ## 0.1.1 (2026-12-27)
 
