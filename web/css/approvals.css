@@ -98,6 +98,28 @@
 .decision-actions {
   max-inline-size: 28rem;
 }
+/* What is asked on one half, what answers it on the other. */
+.approval-split:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin-block-start: 0.4rem;
+  padding-block-end: 0.5rem;
+}
+.approval-split > .disclosure-body {
+  margin-top: 0;
+}
+.approval-answer {
+  align-self: start;
+}
+.approval-answer {
+  min-width: 0;
+}
+@container (width >= 46rem) {
+  .approval-split:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 /* The choices one below the other, and the way on under them. */
 .decision-form {
   display: grid;

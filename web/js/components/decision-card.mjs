@@ -301,6 +301,14 @@ export const DecisionCard = ({
   const hasNote = !denied && !!note.trim();
   const list = { of: approval.ref, expanded: opened, onOpen: openList };
   const act = { quoted, choose, write, denied, landingDenied };
+  const aside =
+    approval.state === 'pending' &&
+    html`<${Answer}
+      ...${act}
+      approval=${approval}
+      body=${body}
+      list=${isList}
+    />`;
   return html`<${ApprovalRow}
       approval=${approval}
       check=${check}
@@ -315,13 +323,8 @@ export const DecisionCard = ({
       reason=${landingDenied}
       expanded=${opened}
       onToggle=${toggle}
+      aside=${aside}
     >
-      <${Asked} approval=${approval} quoted=${quoted} waiting=${waiting} />
-      <${Answer}
-        ...${act}
-        approval=${approval}
-        body=${body}
-        list=${isList}
-      /> <//
+      <${Asked} approval=${approval} quoted=${quoted} waiting=${waiting} /> <//
     >${dialog}`;
 };

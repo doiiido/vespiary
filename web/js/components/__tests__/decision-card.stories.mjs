@@ -168,7 +168,19 @@ export const ManyOptions = {
     onChoose: fn(async () => true),
     startOpen: true,
   },
-  play: async ({ canvas, args }) => {
+  play: async ({ canvas, canvasElement, args }) => {
+    // What is asked and the choices share a wide card, and stack in a narrow one.
+    const asked = canvasElement.querySelector('.disclosure-body');
+    const answer = canvas.getByRole('group', { name: 'Choose one' });
+    await expect(asked?.contains(answer)).toBe(false);
+    const left = /** @type {Element} */ (asked).getBoundingClientRect();
+    const right = answer.getBoundingClientRect();
+    const card = canvas.getByRole('article').getBoundingClientRect();
+    if (card.width >= 800) {
+      await expect(right.left).toBeGreaterThanOrEqual(left.right);
+    } else if (card.width < 700) {
+      await expect(right.top).toBeGreaterThanOrEqual(left.bottom);
+    }
     const choices = canvas.getAllByRole('radio');
     await expect(choices).toHaveLength(manyChoices.length);
     await expect(canvas.getByText('Default')).toBeVisible();

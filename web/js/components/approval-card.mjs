@@ -328,8 +328,25 @@ const Quote = ({ approval: a }) =>
     <blockquote>${excerpt(a.summary)}</blockquote>
   </div>`;
 
+/** What an open row shows below its header: the details, and beside them
+ * whatever answers the request. They stack where the card is narrow.
+ * @param {{id:string, expanded:boolean, aside:Markup|null|undefined|false, children:Markup}} props - The panel's id, whether it shows, the answer controls and the details
+ * @returns {Markup} Markup for the panel.
+ */
+const RowBody = ({ id, expanded, aside, children }) => {
+  if (!aside) {
+    return html`<div id=${id} hidden=${!expanded} class="disclosure-body">
+      <div class="stack">${children}</div>
+    </div>`;
+  }
+  return html`<div id=${id} hidden=${!expanded} class="approval-split">
+    <div class="disclosure-body"><div class="stack">${children}</div></div>
+    <div class="approval-answer">${aside}</div>
+  </div>`;
+};
+
 /**
- * @param {{approval:any,check?:Markup,title?:string,actions:Markup,reason?:string,children:Markup,tone?:string,expanded:boolean,onToggle:()=>void}} props - Request, evidence, why an action is missing, whether it is open and what turns that
+ * @param {{approval:any,check?:Markup,title?:string,actions:Markup,reason?:string,children:Markup,aside?:Markup|null|false,tone?:string,expanded:boolean,onToggle:()=>void}} props - Request, evidence, what answers it beside the evidence, why an action is missing, whether it is open and what turns that
  * @returns {Markup} Markup for the truncated text.
  */
 export function ApprovalRow({
@@ -339,6 +356,7 @@ export function ApprovalRow({
   actions,
   reason,
   children,
+  aside,
   tone,
   expanded,
   onToggle,
@@ -376,12 +394,9 @@ export function ApprovalRow({
       ${reason && html`<p class="approval-reason small muted">${reason}</p>`}
     </div>
     ${a.state === 'pending' && html`<${Landing} approval=${a} />`}
-    <div id=${`${id}-details`} hidden=${!expanded} class="disclosure-body">
-      <div class="stack">
-        ${a.state !== 'pending' && html`<${Landing} approval=${a} />`}
-        ${children}
-      </div>
-    </div>
+    <${RowBody} id=${`${id}-details`} expanded=${expanded} aside=${aside}>
+      ${a.state !== 'pending' && html`<${Landing} approval=${a} />`} ${children}
+    <//>
   </article>`;
 }
 

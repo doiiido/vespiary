@@ -5,7 +5,8 @@ All notable changes to Vespiary are listed here.
 ## Unreleased
 
 - A decision request with more than two choices, long ones or one that needs a note now lists
-  every choice with its consequence and its default marked. **Answer in note** can no longer be
+  every choice with its consequence and its default marked, beside the request's details on a
+  wide screen and below them on a narrow one. **Answer in note** can no longer be
   sent without a note, from the dashboard, the CLI or the API. Decision cards and bulk
   decisions have no note box: open **Continue with a note** to write one in the Markdown editor.
 - **Sign in** is a labelled button only when a sign-in is needed. Signing in again is an icon,
