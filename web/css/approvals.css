@@ -95,9 +95,6 @@
   padding-inline-start: 0.6rem;
   border-inline-start: 3px solid var(--border);
 }
-.decision-actions {
-  max-inline-size: 28rem;
-}
 /* What is asked on one half, what answers it on the other. */
 .approval-split:not([hidden]) {
   display: grid;

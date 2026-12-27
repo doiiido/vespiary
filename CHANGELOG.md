@@ -17,11 +17,11 @@ by the primary, so only a project's hook override keeps jobs away from that node
 
 ### Changes
 
-- A decision request with more than two choices, long ones or one that needs a note now lists
-  every choice with its consequence and its default marked, beside the request's details on a
-  wide screen and below them on a narrow one. **Answer in note** can no longer be
-  sent without a note, from the dashboard, the CLI or the API. Decision cards and bulk
-  decisions have no note box: open **Continue with a note** to write one in the Markdown editor.
+- A pending decision request now lists every choice with its consequence and its default marked,
+  beside the request's details on a wide screen and below them on a narrow one. **Choose** opens
+  the list and **Continue** asks to confirm. **Answer in note** can no longer be sent without a
+  note, from the dashboard, the CLI or the API. Decision cards and bulk decisions have no note
+  box: open **Continue with a note** to write one in the Markdown editor.
 - **Sign in** is a labelled button only when a sign-in is needed. Signing in again is an icon,
   as are **Create follow-up job** and **Split into sub-jobs**. A card's selection checkbox sits in
   its corner, stack titles are smaller, and a job report written in JSON shows as code.

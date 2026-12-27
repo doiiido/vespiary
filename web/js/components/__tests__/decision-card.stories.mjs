@@ -78,27 +78,42 @@ export default {
   args: { approval: base, onChoose: fn(async () => true) },
 };
 
+/** Picks a choice in the open list.
+ * @param {ReturnType<typeof within>} canvas - The story
+ * @param {string} name - The choice */
+const pick = async (canvas, name) => {
+  const choice = await canvas.findByRole('radio', { name });
+  await userEvent.click(choice);
+};
+
+/** Picks a choice and goes on to write its note.
+ * @param {ReturnType<typeof within>} canvas - The story
+ * @param {string} name - The choice */
+const writeNote = async (canvas, name) => {
+  await pick(canvas, name);
+  await userEvent.click(
+    canvas.getByRole('button', { name: 'More ways to continue' })
+  );
+  await userEvent.click(
+    canvas.getByRole('button', { name: 'Continue with a note' })
+  );
+};
+
 /** @type {StoryObj<typeof DecisionCard>} */
 export const Pending = {
   play: async ({ canvas, args }) => {
-    await userEvent.click(canvas.getByText('Details'));
+    // Even two short choices are in the list, not beside the title.
+    await expect(canvas.queryByRole('button', { name: 'Defer' })).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose R2DN' }));
     const context = await canvas.findByText('two minor issues');
     await expect(context).toBeVisible();
     await expect(canvas.getByText('Recommended')).toBeVisible();
     // No note box until someone asks for one.
     await expect(canvas.queryByRole('textbox')).toBeNull();
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Extend one round' })
-    );
+    await pick(canvas, 'Extend one round');
+    await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
     await expect(args.onChoose).toHaveBeenCalledWith(detail.options[0], '');
-    await userEvent.click(
-      canvas.getByRole('button', {
-        name: 'More ways to choose Extend one round',
-      })
-    );
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Continue with a note' })
-    );
+    await writeNote(canvas, 'Extend one round');
     const box = await canvas.findByRole('dialog', {
       name: 'Extend one round',
     });
@@ -217,16 +232,6 @@ export const LongLabelReadOnly = {
   },
 };
 
-/** @param {ReturnType<typeof within>} canvas - The story */
-const writeNote = async canvas => {
-  await userEvent.click(
-    canvas.getByRole('button', { name: 'More ways to choose Defer' })
-  );
-  await userEvent.click(
-    canvas.getByRole('button', { name: 'Continue with a note' })
-  );
-};
-
 /** Closing the dialog sends nothing and keeps the draft until the card closes.
  * @type {StoryObj<typeof DecisionCard>} */
 export const NoteKeptUntilTheCardCloses = {
@@ -243,14 +248,13 @@ export const NoteKeptUntilTheCardCloses = {
   play: async ({ canvas }) => {
     const details = canvas.getByText('Details');
     await userEvent.click(details);
-    await writeNote(canvas);
+    await writeNote(canvas, 'Defer');
     let box = await canvas.findByRole('dialog');
     let dialog = within(box);
     await userEvent.type(dialog.getByRole('textbox'), 'Please wait.');
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     await expect(canvas.queryByRole('dialog')).toBeNull();
-    await expect(canvas.getByText('Note attached')).toBeVisible();
-    await writeNote(canvas);
+    await writeNote(canvas, 'Defer');
     box = await canvas.findByRole('dialog');
     dialog = within(box);
     await expect(dialog.getByRole('textbox')).toHaveValue('Please wait.');
@@ -327,9 +331,8 @@ export const Landing = {
       'From the orchestrator'
     );
     await expect(link).toHaveAttribute('href', landingChange.url);
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Land tested commit' })
-    );
+    await pick(canvas, 'Land tested commit');
+    await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
     const box = await canvas.findByRole('dialog');
     const dialog = within(box);
     // The confirmation shows no text of the request, so there is one link.
@@ -364,11 +367,14 @@ export const LandingOptionNamedLikeTheLink = {
     const name = 'See the change on GitHub';
     await expect(canvas.getByRole('link', { name })).toBeVisible();
     await expect(canvas.queryByRole('button', { name })).toBeNull();
+    await userEvent.click(canvas.getByText('Details'));
     await expect(
-      canvas.getByRole('button', { name: '“Look at GitHub first”' })
+      canvas.getByRole('radio', { name: '“Look at GitHub first”' })
     ).toBeVisible();
+    await expect(canvas.queryByRole('radio', { name })).toBeNull();
     const land = 'Land tested commit';
-    await userEvent.click(canvas.getByRole('button', { name: land }));
+    await pick(canvas, land);
+    await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
     const box = await canvas.findByRole('dialog', { name: land });
     const dialog = within(box);
     await expect(dialog.getAllByText(name)).toHaveLength(1);
@@ -416,12 +422,15 @@ export const LandingOwnWork = {
       title.getBoundingClientRect().bottom
     );
     await expect(
-      canvas.queryByRole('button', { name: 'Land tested commit' })
+      canvas.queryByRole('button', { name: 'Choose K7Q2' })
     ).toBeNull();
+    await userEvent.click(canvas.getByText('Details'));
     // Parking it would take the request from the others.
-    await expect(
-      canvas.queryByRole('button', { name: 'Keep parked' })
-    ).toBeNull();
+    const radios = await canvas.findAllByRole('radio');
+    for (const radio of radios) {
+      await expect(radio).toBeDisabled();
+    }
+    await expect(canvas.queryByRole('button', { name: 'Continue' })).toBeNull();
   },
 };
 

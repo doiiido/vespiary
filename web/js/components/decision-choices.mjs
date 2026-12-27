@@ -33,30 +33,6 @@ const Choice = ({ detail, option, label, id }) =>
     </span>
   </span>`;
 
-/**
- * @param {{detail:DecisionDetail,quoted:boolean}} props - Effects of each available choice, and whether the orchestrator worded them
- * @returns {Markup} Markup for the list of consequences.
- */
-export const Consequences = ({ detail, quoted }) => {
-  const id = usePrefixedId('choice');
-  return html`<div>
-    ${quoted && html`<p class="eyebrow">${FROM_ORCHESTRATOR}</p>`}
-    <ul class="stack decision-text">
-      ${detail.options.map(
-        (option, index) =>
-          html`<li key=${option.label}>
-            <${Choice}
-              detail=${detail}
-              option=${option}
-              label=${option.label}
-              id=${`${id}-${index}`}
-            />
-          </li>`
-      )}
-    </ul>
-  </div>`;
-};
-
 /** The choices as radio buttons, each with what it does.
  * @param {{detail:DecisionDetail, quoted:boolean, picked?:DecisionOption, open:(option:DecisionOption)=>boolean, onPick:(label:string)=>void}} props - The request, the picked choice, which this person may pick and what picks one
  * @returns {Markup} Markup for the fieldset.
@@ -167,13 +143,16 @@ export const ChoiceForm = ({
       open=${open}
       onPick=${setPicked}
     />
-    <div class="actions">
-      <${Continue}
-        denied=${denied}
-        required=${!!option && needsNote(option)}
-        go=${go}
-      />
-    </div>
+    ${
+      (denied || detail.options.some(open)) &&
+      html`<div class="actions">
+        <${Continue}
+          denied=${denied}
+          required=${!!option && needsNote(option)}
+          go=${go}
+        />
+      </div>`
+    }
   </form>`;
 };
 

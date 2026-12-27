@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
-import { isShort, mayChoose, optionLabel } from '../lib/decision-options.mjs';
+import { mayChoose, optionLabel } from '../lib/decision-options.mjs';
 import { html } from '../lib/html.mjs';
 import { isQuoted } from '../lib/landing-change.mjs';
 import { decisionDraft } from '../lib/request-drafts.mjs';
@@ -13,13 +13,11 @@ import { ActionButton } from './buttons/action-button.mjs';
 import {
   ChoiceForm,
   ChooseButton,
-  Consequences,
   useChoiceList,
 } from './decision-choices.mjs';
 import { QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
 import { NoteDialog } from './note-dialog.mjs';
-import { SplitButton } from './split-button.mjs';
 import { Badge } from './ui/badge.mjs';
 
 /** @import { OpenOne } from '../lib/use-approval-detail.mjs' */
@@ -92,81 +90,6 @@ const dismissButton = (onClick, disabled, denied) =>
       />`
     : null;
 
-/** One of the short choices: pressing it sends what is attached, its menu
- * writes a note first.
- * @param {{option:DecisionOption, label:string, primary:boolean, choose?:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, disabled:boolean, denied?:string|null}} props - The choice, its name and what presses do
- * @returns {Markup} Markup for the button.
- */
-const ShortChoice = ({
-  option,
-  label,
-  primary,
-  choose,
-  write,
-  disabled,
-  denied,
-}) => {
-  if (denied) {
-    return html`<${ActionButton} class="small" denied=${denied}>${label}<//>`;
-  }
-  return html`<${SplitButton}
-    label=${label}
-    menuLabel=${`More ways to choose ${label}`}
-    variant=${primary ? 'primary' : 'secondary'}
-    small
-    title=${option.consequence}
-    disabled=${disabled}
-    menuDisabled=${disabled}
-    onClick=${() => choose?.(option)}
-    menu=${html`<button
-      type="button"
-      class="small ghost"
-      onClick=${() => write(option)}
-    >
-      Continue with a note
-    </button>`}
-    >${label}<//
-  >`;
-};
-
-/**
- * @param {{detail:DecisionDetail, main:boolean, quoted:boolean, hasNote:boolean, choose?:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, disabled:boolean, denied?:string|null, landingDenied?:string, dismiss?:Markup|null}} props - Short choices, whether the request is open, whether this person may land it and what closes it unanswered
- * @returns {Markup} Markup for the action buttons, or no content when hidden.
- */
-const Options = ({
-  detail,
-  main,
-  quoted,
-  hasNote,
-  landingDenied,
-  dismiss,
-  ...act
-}) => {
-  const options = detail.options.filter(({ action }) =>
-    mayChoose(landingDenied, action?.type)
-  );
-  if (!options.length) {
-    return null;
-  }
-  return html`<div
-    class="row approval-actions decision-actions control-row"
-    data-size="small"
-  >
-    ${hasNote && html`<span class="small">Note attached</span>`}
-    ${options.map(
-      option =>
-        html`<${ShortChoice}
-          key=${option.label}
-          ...${act}
-          option=${option}
-          label=${optionLabel(option, quoted)}
-          primary=${main && detail.recommendation === option.label}
-        />`
-    )}
-    ${dismiss}
-  </div>`;
-};
-
 /** How an ended request reads in its row; a passed deadline says it already.
  * @param {{state:string,dismissed?:boolean}} props - How the request stands
  * @returns {Markup} Markup for the badge, or no content.
@@ -176,38 +99,19 @@ const Ended = ({ state, dismissed }) =>
   state !== 'expired' &&
   html`<${Badge} plain>${dismissed ? 'Dismissed' : stateLabels.get(state)}<//>`;
 
-/** The row's way to answer: the button to the list, the short choices, or how
- * it ended.
- * @param {{state:string, dismissed?:boolean, list:false|undefined|'' | {of:string,expanded:boolean,onOpen:()=>void}, buttons:false|undefined|'' | Omit<Parameters<typeof Options>[0],'hasNote'|'denied'|'dismiss'>, hasNote:boolean, denied?:string|null, dismiss:Markup|null}} props - What this person may do now
+/** The row's way to answer: the button to the list, or how it ended.
+ * @param {{state:string, dismissed?:boolean, list:false|{of:string,expanded:boolean,onOpen:()=>void}, hasNote:boolean, denied?:string|null, dismiss:Markup|null}} props - What this person may do now
  * @returns {Markup} Markup for the actions.
  */
-const RowActions = ({
-  state,
-  dismissed,
-  list,
-  buttons,
-  hasNote,
-  denied,
-  dismiss,
-}) => {
-  if (list) {
-    return html`<${ChooseButton}
-      ...${list}
-      hasNote=${hasNote}
-      denied=${denied}
-      dismiss=${dismiss}
-    />`;
-  }
-  if (buttons) {
-    return html`<${Options}
-      ...${buttons}
-      hasNote=${hasNote}
-      denied=${denied}
-      dismiss=${dismiss}
-    />`;
-  }
-  return html`<${Ended} state=${state} dismissed=${dismissed} />`;
-};
+const RowActions = ({ state, dismissed, list, hasNote, denied, dismiss }) =>
+  list
+    ? html`<${ChooseButton}
+        ...${list}
+        hasNote=${hasNote}
+        denied=${denied}
+        dismiss=${dismiss}
+      />`
+    : html`<${Ended} state=${state} dismissed=${dismissed} />`;
 
 /** What is being decided, and how it was if it has ended.
  * @param {{approval:any, quoted:boolean, waiting:Markup|null}} props - The request, who worded it and what shows until its text is there
@@ -224,23 +128,17 @@ const Asked = ({ approval, quoted, waiting }) => {
     />`;
 };
 
-/** The open request's choices: the list to pick from, or what each short
- * choice does.
- * @param {{approval:any, body:{current:HTMLDivElement|null}, list:unknown, choose:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, quoted:boolean, denied?:string|null, landingDenied?:string}} props - The request and what this person may do with it
- * @returns {Markup} Markup for the choices.
+/** The open request's list of choices, to read only once it takes no answer.
+ * @param {{body:{current:HTMLDivElement|null}, answerable:boolean, detail:DecisionDetail, quoted:boolean, choose:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, denied?:string|null, landingDenied?:string}} props - The request and what this person may do with it
+ * @returns {Markup} Markup for the list.
  */
-const Answer = ({ approval, body, list, ...props }) => {
-  const { detail } = approval;
-  if (list) {
-    return html`<div ref=${body}>
-      <${ChoiceForm} ...${props} detail=${detail} />
-    </div>`;
-  }
-  return (
-    approval.state === 'pending' &&
-    html`<${Consequences} detail=${detail} quoted=${props.quoted} />`
-  );
-};
+const Answer = ({ body, answerable, denied, ...props }) =>
+  html`<div ref=${body}>
+    <${ChoiceForm}
+      ...${props}
+      denied=${answerable ? denied : (denied ?? 'This request takes no answer now.')}
+    />
+  </div>`;
 
 /**
  * @param {ChooseOption|undefined} onChoose - Sends a choice
@@ -316,18 +214,23 @@ const useNotedChoice = (ref, opened, onChoose, quoted) => {
  * @param {any} approval - The request
  * @param {ChooseOption|undefined} onChoose - Sends a choice
  * @param {string|null|undefined} denied - Why this person cannot decide anything
- * @returns {{answerable:boolean, landingDenied?:string}} Whether it still takes
- * an answer and why this person may not approve its landing
+ * @returns {{answerable:boolean, landingDenied?:string, choosable:boolean}}
+ * Whether it still takes an answer, why this person may not approve its landing
+ * and whether any choice is left to them
  */
 const standing = (approval, onChoose, denied) => {
   const answerable =
     approval.state === 'pending' &&
     approval.expiresAt > Date.now() &&
     Boolean(onChoose);
-  return {
-    answerable,
-    landingDenied: answerable && !denied ? approval.landingDenied : undefined,
-  };
+  const landingDenied =
+    answerable && !denied ? approval.landingDenied : undefined;
+  const choosable =
+    answerable &&
+    approval.detail.options.some((/** @type {DecisionOption} */ { action }) =>
+      mayChoose(landingDenied, action?.type)
+    );
+  return { answerable, landingDenied, choosable };
 };
 
 /** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, onDismiss?: () => Promise<void>, denied?:string|null, list?:OpenOne, startOpen?:boolean}} props - Decision and answer controls
@@ -353,24 +256,26 @@ export const DecisionCard = ({
     onChoose,
     quoted
   );
-  const { answerable, landingDenied } = standing(approval, onChoose, denied);
-  const isList = answerable && !isShort(detail.options, quoted);
+  const { answerable, landingDenied, choosable } = standing(
+    approval,
+    onChoose,
+    denied
+  );
+  const list = choosable && {
+    of: approval.ref,
+    expanded: opened,
+    onOpen: openList,
+  };
   const hasNote = !denied && !!note.trim();
-  const list = { of: approval.ref, expanded: opened, onOpen: openList };
-  const act = { quoted, choose, write, denied, landingDenied };
   const dismiss = dismissButton(
     answerable && !landingDenied ? onDismiss : undefined,
     busy,
     denied
   );
+  const act = { detail, quoted, choose, write, denied, landingDenied };
   const aside =
     approval.state === 'pending' &&
-    html`<${Answer}
-      ...${act}
-      approval=${approval}
-      body=${body}
-      list=${isList}
-    />`;
+    html`<${Answer} ...${act} body=${body} answerable=${answerable} />`;
   return html`<${ApprovalRow}
       approval=${approval}
       check=${check}
@@ -379,8 +284,7 @@ export const DecisionCard = ({
         state=${approval.state}
         dismissed=${approval.dismissed}
         dismiss=${dismiss}
-        list=${isList && list}
-        buttons=${answerable && !isList && { ...act, detail, main: opened, disabled: busy }}
+        list=${list}
         hasNote=${hasNote}
         denied=${denied}
       />`}

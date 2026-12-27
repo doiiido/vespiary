@@ -1,11 +1,7 @@
 import { expect, fn, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import {
-  ChoiceForm,
-  ChooseButton,
-  Consequences,
-} from '../decision-choices.mjs';
+import { ChoiceForm, ChooseButton } from '../decision-choices.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -25,7 +21,7 @@ const detail = {
 export default {
   title: 'Data/DecisionChoices',
   component: ChoiceForm,
-  subcomponents: { ChooseButton, Consequences },
+  subcomponents: { ChooseButton },
   args: { detail, quoted: false, choose: fn(async () => {}), write: fn() },
   render: args => html`<${ChoiceForm} ...${args} />`,
 };
