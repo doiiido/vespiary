@@ -4,6 +4,19 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+## 0.1.1 (2026-12-27)
+
+Fixes for security, data safety and reliability, and a round of dashboard work.
+
+### Upgrading
+
+Update the primary and every satellite together: they do not mix with 0.1.0 for saved work,
+removed nodes and refused connections. A removed satellite that still runs an older version and
+restarts its daemon leaves its agents running. Git hooks set globally on a satellite are not seen
+by the primary, so only a project's hook override keeps jobs away from that node.
+
+### Changes
+
 - A decision request with more than two choices, long ones or one that needs a note now lists
   every choice with its consequence and its default marked, beside the request's details on a
   wide screen and below them on a narrow one. **Answer in note** can no longer be
