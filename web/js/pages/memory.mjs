@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { IconButton } from '../components/buttons/icon-button.mjs';
 import { SearchField } from '../components/fields/search-field.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
 import { FilteredEmpty } from '../components/filtered-empty.mjs';
@@ -381,16 +382,18 @@ const Results = ({ page }) => {
  */
 export const MemoryPage = () => {
   const page = useMemoryPage();
+  const [testing, setTesting] = useState(false);
   const { editing, setEditing, list, admin, personal, projects, summary } =
     page;
   return html`<${PageHeader}
       title="Memory"
       description="Keep reference notes for future jobs."
     >
+      ${admin ? html`<${IconButton} bordered icon="search" label="Test memory retrieval" aria-haspopup="dialog" onClick=${() => setTesting(true)} />` : null}
       <${CreateActions} page=${page} />
     <//>
+    ${admin ? html`<${Retrieval} open=${testing} close=${() => setTesting(false)} revision=${page.revision} projects=${projects} project=${page.filters.project} create=${setEditing} />` : null}
     <div class="stack">
-      ${admin ? html`<${Retrieval} revision=${page.revision} projects=${projects} project=${page.filters.project} create=${setEditing} />` : null}
       <${Toolbar} page=${page} />
       <${ErrorNotice} error=${summary.error} retry=${summary.reload} />
       <${ErrorNotice} error=${list.error} retry=${list.reload} />

@@ -11,6 +11,10 @@ All notable changes to Vespiary are listed here.
   Update the primary first, then the workers.
   For CLI logins that depend on a desktop session, see [Git accounts](docs/cli.md).
 - Fixed tests that failed in reviews with long scratch paths or a read-only system temp folder.
+- Open **Test memory retrieval** from the magnifying glass in the Memory header.
+  Preview a multi-line task and see [match scores](docs/memories.md#test-memory-retrieval)
+  from 0 to 100, matching words and tags, and why notes were included or left out.
+  Job selection is unchanged. Update the primary for the new dashboard and preview details.
 
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
