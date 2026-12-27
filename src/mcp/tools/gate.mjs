@@ -128,7 +128,7 @@ export const approvalFor = async (call, request) => {
         requestedBy: call.auth.actor,
         requesterId: principalOf(call.auth),
       },
-      { system: true }
+      { system: true, repeatable: true }
     );
 
     await audit(call, 'approval.request', approval.ref, {

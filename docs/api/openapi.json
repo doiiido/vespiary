@@ -5733,7 +5733,7 @@
         "tags": [
           "Approvals"
         ],
-        "summary": "Reject, withdraw or decide selected approvals",
+        "summary": "Reject, withdraw, dismiss or decide selected approvals",
         "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nReturns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. Landing a tested candidate requires a fresh dashboard passkey.",
         "requestBody": {
           "required": true,
@@ -5781,6 +5781,30 @@
                       "action": {
                         "type": "string",
                         "const": "cancel"
+                      }
+                    },
+                    "required": [
+                      "ids",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "maxItems": 10000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
+                      "action": {
+                        "type": "string",
+                        "const": "dismiss"
                       }
                     },
                     "required": [
@@ -6297,6 +6321,45 @@
         "x-vespiary-roles": [
           "admin"
         ]
+      }
+    },
+    "/api/v1/approvals/{ref}/dismiss": {
+      "post": {
+        "operationId": "dismissApproval",
+        "tags": [
+          "Approvals"
+        ],
+        "summary": "Close a pending approval without answering it",
+        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nFor whoever may answer it. It ends as cancelled with `dismissed`, which approves nothing: whatever waits on it takes it as no.",
+        "parameters": [
+          {
+            "name": "ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ],
+        "x-vespiary-action": "approve"
       }
     },
     "/api/v1/approvals/{ref}/choose": {

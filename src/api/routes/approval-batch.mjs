@@ -4,7 +4,10 @@ import { can } from '#access/index.mjs';
 import { principalOf } from '#access/principal.mjs';
 import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
-import { checkLandingChoice } from '#git/queue/landing-decision.mjs';
+import {
+  assertMayDismissLanding,
+  checkLandingChoice,
+} from '#git/queue/landing-decision.mjs';
 import { decisionAnswer, isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
@@ -28,6 +31,7 @@ export const bulkBody = z.strictObject({
 export const bulkDecisionBody = z.discriminatedUnion('action', [
   bulkBody.extend({ action: z.literal('deny') }),
   bulkBody.extend({ action: z.literal('cancel') }),
+  bulkBody.extend({ action: z.literal('dismiss') }),
   bulkBody.extend({
     action: z.literal('review'),
     reviewChoice: decisionBody.shape.reviewChoice.unwrap(),
@@ -147,15 +151,52 @@ export async function answerDecision(
   return approval;
 }
 
+/**
+ * @param {RouteContext} ctx - Services
+ * @param {Auth} auth - Caller
+ * @param {Approval} pending - Visible request
+ * @returns {Promise<Approval>} The request, closed without an answer
+ */
+export async function dismissApproval(ctx, auth, pending) {
+  const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
+  await assertMayDismissLanding(ctx, pending, actor);
+  return ctx.services.approvals.dismiss(pending.id, {
+    by: auth.actor,
+    via: auth.via,
+    principal: principalOf(auth),
+    ...deciderOf(auth),
+  });
+}
+
+/** @param {RouteContext} ctx - Services
+ * @param {Parameters<RouteSpec['handler']>[1]} request - The batch request
+ * @param {Approval} pending - Visible selection
+ * @param {string} batch - Batch identifier
+ * @returns {Promise<string>} Reference of the dismissed request */
+async function dismissSelected(ctx, request, pending, batch) {
+  await dismissApproval(ctx, authOf(request), pending);
+  await audit(ctx.services, request, {
+    action: 'approval.dismiss',
+    target: pending.ref,
+    data: { kind: pending.kind, batch },
+  });
+  return pending.ref;
+}
+
+/** Choosing and withdrawing take an admin, unlike the other bulk actions.
+ * @param {Auth} auth - Caller
+ * @param {string} action - What the batch does */
+function assertMayBulk(auth, action) {
+  if ((action === 'choose' || action === 'cancel') && auth.role !== 'admin') {
+    throw forbidden('Only admins can choose options or withdraw approvals');
+  }
+}
+
 /** @type {RouteSpec['handler']} */
 export const bulkDecide = async (ctx, request) => {
   const auth = authOf(request);
   const input = validate(bulkDecisionBody, request.body, 'body');
-  if (input.action === 'choose' || input.action === 'cancel') {
-    if (auth.role !== 'admin') {
-      throw forbidden('Only admins can choose options or withdraw approvals');
-    }
-  }
+  assertMayBulk(auth, input.action);
   let confirmed = false;
   /** Revalidate every candidate but consume the sign-in only once. */
   async function confirmLanding() {
@@ -187,6 +228,9 @@ export const bulkDecide = async (ctx, request) => {
         confirmLanding,
       });
       return answer.ref;
+    }
+    if (input.action === 'dismiss') {
+      return dismissSelected(ctx, request, pending, batch);
     }
     if (isDecision(pending)) {
       throw conflict('Choose one of the decision options');

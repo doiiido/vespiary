@@ -37,9 +37,10 @@ export const decisionTools = [
         principal: call.auth.personId ?? call.auth.principal,
       };
       const approval = await fileDecision(call.ctx, args, origin);
-      return result(`Decision ${approval.ref} is waiting in Approvals.`, {
-        approval,
-      });
+      const where = approval.dismissed
+        ? 'was dismissed: do not ask it again'
+        : 'is waiting in Approvals';
+      return result(`Decision ${approval.ref} ${where}.`, { approval });
     },
   }),
   defineTool({

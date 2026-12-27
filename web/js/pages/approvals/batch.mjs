@@ -28,7 +28,7 @@ import { signIn } from '../../lib/session.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 
 /** @import { DecisionOption } from '../../lib/decision-options.mjs' */
-/** @typedef {{label:string,action:'approve'|'deny'|'cancel'|'review'|'choose',reviewChoice?:string,option?:string,type?:string,count?:number,withNote?:boolean}} Command */
+/** @typedef {{label:string,action:'approve'|'deny'|'dismiss'|'review'|'choose',reviewChoice?:string,option?:string,type?:string,count?:number,withNote?:boolean}} Command */
 /** @typedef {{ref:string, reason?:string}} Result */
 
 /** @param {any} row - Selected approval
@@ -44,6 +44,9 @@ const refusal = (row, { action, type }) => {
       row.detail?.landing &&
       (row.landingDenied ?? 'Choose Land tested commit for it instead')
     );
+  }
+  if (action === 'dismiss' && row.kind === DECISION_KIND && !isAdmin()) {
+    return 'Only owners and admins can answer decisions.';
   }
   return mayChoose(row.landingDenied, type) ? undefined : row.landingDenied;
 };
@@ -115,17 +118,13 @@ function commands(rows) {
   const items = rows.every(row => row.kind === DECISION_KIND)
     ? []
     : [{ label: 'Reject selected', action: 'deny' }];
+  const dismiss = offer(rows, { label: 'Dismiss selected', action: 'dismiss' });
   if (!isAdmin()) {
-    return items;
+    return [...items, ...dismiss];
   }
   items.unshift(
     ...offer(rows, { label: 'Approve selected', action: 'approve' })
   );
-  if (
-    rows.every(row => ![DECISION_KIND, 'approval', 'land'].includes(row.kind))
-  ) {
-    items.push({ label: 'Withdraw selected', action: 'cancel' });
-  }
   if (rows.every(row => row.kind === 'approval')) {
     for (const [reviewChoice, label] of REVIEW_CHOICES) {
       if (
@@ -139,7 +138,7 @@ function commands(rows) {
     }
     items.push({ label: 'Cancel loop', action: 'deny' });
   }
-  return [...items, ...sharedChoices(rows)];
+  return [...items, ...sharedChoices(rows), ...dismiss];
 }
 
 /** @param {any} row - Confirmed approval
@@ -209,6 +208,13 @@ function useBatchNote() {
   return { ask, dialog };
 }
 
+/** @param {{command:Command}} props - Shared decision
+ * @returns {Markup} What else to know before confirming it */
+const Warnings = ({ command: { action, reviewChoice } }) =>
+  html`${action === 'dismiss' && html`<p>Nothing is approved. Whatever waits on these takes it as no: a held job is cancelled and a review loop stops.</p>`}
+  ${action === 'approve' && html`<p>Each request uses its default option.</p>`}
+  ${reviewChoice === 'land' && html`<p>Accept outstanding findings on these commits and record the minor ones as follow-ups. The merge queue still needs a fresh approved review of each.</p>`}`;
+
 /** @param {Command} command - Shared decision
  * @param {any[]} rows - Eligible for submission
  * @param {ReturnType<typeof useBatchNote>['ask']} ask - Opens the note
@@ -238,8 +244,7 @@ async function submit(command, rows, ask) {
     body: html`<p>
         Decisions cannot be undone. Requests that fail checks stay open.
       </p>
-      ${action === 'approve' && html`<p>Each request uses its default option.</p>`}
-      ${reviewChoice === 'land' && html`<p>Accept outstanding findings on these commits and record the minor ones as follow-ups. The merge queue still needs a fresh approved review of each.</p>`}
+      <${Warnings} command=${command} />
       <ul>
         ${rows.map(row => html`<li key=${row.id}><strong>${row.ref}</strong> ${effect(row, command)} ${type === 'land' && html`<${LandingChange} change=${changeOf(row)} commits=${commitsOf(row)} />`}</li>`)}
       </ul>
@@ -274,7 +279,7 @@ const barActions = (selected, run) =>
     .flatMap(command => ways(command, selected))
     .map(command => ({
       label: command.label,
-      icon: ['deny', 'cancel'].includes(command.action) ? 'close' : 'check',
+      icon: ['deny', 'dismiss'].includes(command.action) ? 'close' : 'check',
       count: command.count,
       choice: command.action === 'choose',
       /** Confirm and submit this decision.

@@ -148,9 +148,10 @@ export const peopleTools = [
           },
           { by: call.auth.actor }
         );
-        return result(`Decision ${approval.ref} is waiting in Approvals.`, {
-          approval,
-        });
+        const where = approval.dismissed
+          ? 'was dismissed: do not ask it again'
+          : 'is waiting in Approvals';
+        return result(`Decision ${approval.ref} ${where}.`, { approval });
       }
       const recipients = args.to ?? [];
       if (args.dm && recipients.length === 0) {

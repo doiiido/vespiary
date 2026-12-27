@@ -1,4 +1,5 @@
 import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
+import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
 import { batchBinding, landingRange, leaderOf } from './batch.mjs';
@@ -260,6 +261,25 @@ export const checkLandingChoice = async (ctx, approval, choice, actor) => {
     throw forbidden(denied);
   }
   return { lands, alone: Boolean(alone) };
+};
+
+/** Dismissing a landing request closes it for everybody, so whoever may not
+ * land their own work may not dismiss the request about it either.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Approval} approval - Visible approval
+ * @param {string} actor - Who dismisses it */
+export const assertMayDismissLanding = async (ctx, approval, actor) => {
+  if (!isDecision(approval) || !decisionDetail(approval).landing) {
+    return;
+  }
+  const work = await landingWork(ctx, approval);
+  if (!work) {
+    return;
+  }
+  const { denied, own } = await landingRight(ctx, work.lane, work.entry, actor);
+  if (denied && own) {
+    throw forbidden(denied);
+  }
 };
 
 /** File a decision and attach any landing proposal to its tested candidate.

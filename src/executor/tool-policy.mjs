@@ -71,7 +71,7 @@ export function toolGate(services, jobId, servers) {
             },
             timeoutSec: 50,
           },
-          { system: true }
+          { system: true, repeatable: true }
         );
         const result = await services.approvals.waitFor(approval.id, 50000);
         const approved = result.state === 'approved';

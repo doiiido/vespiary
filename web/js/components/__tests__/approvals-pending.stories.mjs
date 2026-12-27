@@ -325,6 +325,31 @@ export const RejectSelected = {
 };
 
 /** @type {StoryObj<typeof PendingView>} */
+export const DismissSelected = {
+  parameters: { pendingCount: 2, questions: true },
+  play: async ({ canvas }) => {
+    const select = await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(select);
+    const boxes = await canvas.findAllByRole('checkbox', {
+      name: /Select .* A10/,
+    });
+    for (const box of boxes) {
+      await userEvent.click(box);
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await userEvent.click(
+      canvas.getByRole('menuitem', { name: /Dismiss selected/ })
+    );
+    const dialog = await canvas.findByRole('alertdialog');
+    await expect(dialog).toHaveTextContent('Nothing is approved');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Confirm' })
+    );
+    await canvas.findByText(/Skipped — Already decided/);
+  },
+};
+
+/** @type {StoryObj<typeof PendingView>} */
 export const SharedOption = {
   parameters: { pendingCount: 2, questions: true },
   play: async ({ canvas }) => {

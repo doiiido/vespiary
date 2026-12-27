@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { confirmDismiss } from '../../components/decide-approval.mjs';
 import { DecisionCard } from '../../components/decision-card.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
@@ -149,6 +150,19 @@ export const ChooseDecision = ({
     return accepted;
   };
 
+  /** Close the decision without choosing any of its options. */
+  const dismiss = async () => {
+    const accepted = await confirmDismiss(approval.ref);
+    if (accepted) {
+      await api.post(
+        `/approvals/${encodeURIComponent(approval.ref)}/dismiss`,
+        {}
+      );
+      toast(`Decision ${approval.ref} dismissed.`, 'ok');
+      await onDone();
+    }
+  };
+
   /** @param {boolean} accepted - Whether the owner completed the credential dialog */
   const finish = accepted => {
     dialog?.resolve(accepted);
@@ -160,6 +174,7 @@ export const ChooseDecision = ({
       list=${list}
       startOpen=${startOpen}
       onChoose=${choose}
+      onDismiss=${dismiss}
       denied=${isAdmin() ? null : 'Only owners and admins can answer decisions.'}
     />
     ${dialog ? html`<${CredentialDialog} dialog=${dialog} done=${finish} />` : null}`;

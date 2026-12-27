@@ -12,6 +12,10 @@ All notable changes to Vespiary are listed here.
 - **Sign in** is a labelled button only when a sign-in is needed. Signing in again is an icon,
   as are **Create follow-up job** and **Split into sub-jobs**. A card's selection checkbox sits in
   its corner, stack titles are smaller, and a job report written in JSON shows as code.
+- **Dismiss** an approval or decision that is outdated or no longer matters, on its card, for a
+  selection, or with `vespiary approvals dismiss <ref>`. Nothing is chosen, approved or run, and
+  the same request is not filed again while it would have stayed open. It replaces the dashboard's
+  **Withdraw**. See [dismiss a request](docs/security.md#dismiss-a-request). Update the primary.
 - Temporary gh, glab and Git host failures now retry with backoff. Vespiary keeps using the
   last verified token while it is valid. Jobs waiting for credentials keep their attempts,
   and jobs with no changes finish immediately. If a credential is still unavailable after

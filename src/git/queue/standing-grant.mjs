@@ -136,6 +136,7 @@ const turnedDown = async ({ services }, { base }, { id }) => {
     const picked = options?.find(({ label }) => label === choice);
     return (
       approval.state === 'denied' ||
+      approval.dismissed === true ||
       (approval.state === 'approved' && picked?.action?.type !== 'land')
     );
   });

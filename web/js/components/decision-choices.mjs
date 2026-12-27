@@ -178,20 +178,31 @@ export const ChoiceForm = ({
 };
 
 /** Opens the request at its list of choices.
- * @param {{of:string, expanded:boolean, onOpen:()=>void, hasNote:boolean, denied?:string|null}} props - The request, whether it is open already and what opens it
- * @returns {Markup} Markup for the button, or no content once the list shows.
+ * @param {{of:string, expanded:boolean, onOpen:()=>void, hasNote:boolean, denied?:string|null, dismiss?:Markup|null}} props - The request, whether it is open already, what opens it and what closes it unanswered
+ * @returns {Markup} Markup for the buttons, or no content when there are none.
  */
-export const ChooseButton = ({ of, expanded, onOpen, hasNote, denied }) =>
-  !expanded &&
+export const ChooseButton = ({
+  of,
+  expanded,
+  onOpen,
+  hasNote,
+  denied,
+  dismiss,
+}) =>
+  (!expanded || dismiss) &&
   html`<div class="row approval-actions control-row" data-size="small">
-    ${hasNote && html`<span class="small">Note attached</span>`}
-    <${ActionButton}
-      class="small"
-      label=${`Choose ${of}`}
-      denied=${denied}
-      onClick=${onOpen}
-      >Choose<//
-    >
+    ${!expanded && hasNote && html`<span class="small">Note attached</span>`}
+    ${
+      !expanded &&
+      html`<${ActionButton}
+        class="small"
+        label=${`Choose ${of}`}
+        denied=${denied}
+        onClick=${onOpen}
+        >Choose<//
+      >`
+    }
+    ${dismiss}
   </div>`;
 
 /** Opens a request at its list of choices, the keyboard on the first one.

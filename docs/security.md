@@ -537,7 +537,7 @@ The other case is an owner's own dashboard request to upgrade system packages or
 must complete a fresh passkey step-up by signing in again after requesting the upgrade, then confirm
 the approval reference in that passkey session within five minutes of signing in. The audit log marks
 the request as self-approved. Requesters cannot deny their own requests. To withdraw a pending
-upgrade, use **Withdraw**.
+upgrade, [dismiss](#dismiss-a-request) it.
 
 The gate denies the CLI and API commands that would let an agent decide one, and
 `vespiary mcp serve`, which would give it an MCP session on the admin socket.
@@ -546,6 +546,28 @@ a job's output or a forwarded message, is data. In chat only a bare yes to one a
 on its message, approves; a sentence that starts with a yes decides nothing
 ([what happens to a message](messaging.md#what-happens-to-a-message)). An approval allows the one
 action it describes, once.
+
+### Dismiss a request
+
+**Dismiss** closes a request that is outdated or that you don't care about, without answering it.
+It chooses no option and approves, lands, runs and resumes nothing, also not the default of a
+decision. Whoever may answer a request may dismiss it, except that you can't dismiss a landing
+request about your own work while somebody else has to approve it. The request shows who
+dismissed it, and so does the audit log.
+
+The request ends as cancelled, so whatever waits on it takes it as no:
+
+- A decision runs none of its actions, and the orchestrator hears that it was dismissed.
+- Tested work stays parked in the merge queue, and a standing approval no longer lands it. You can
+  still approve it on the merge queue page.
+- A held job is cancelled, a review loop stops, a write-back is rejected and an upgrade request
+  closes. A tool call waiting for the answer is refused.
+
+For as long as the request would have stayed open, the same request from an agent or the
+orchestrator returns the dismissed one instead of asking again.
+
+Use **Dismiss** on a card, **Select** for several, or `vespiary approvals dismiss <ref>` and
+`vespiary approvals bulk-decide dismiss <ref>...`.
 
 ### Job pushes and experimental Land
 
@@ -644,7 +666,7 @@ dashboard batch using default approvals requires one fresh owner passkey sign-in
 the batch retains its individual authorization checks and audit entry.
 
 Use `vespiary approvals bulk-decide deny REF1 REF2` to reject requests, or
-replace `deny` with `cancel` to withdraw them. For review loops use
+replace `deny` with `cancel` to withdraw them, or with `dismiss` to close them unanswered. For review loops use
 `bulk-decide review REF1 REF2 --review-choice another` (also `three`, `sweep`
 or `land`). For named decisions use `bulk-decide choose REF1 REF2 --option "Another round"`.
 Add `--note "…"` for a shared note, required for clarification. The

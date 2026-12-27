@@ -514,6 +514,29 @@ export const Withdrawn = {
 };
 
 /** @type {StoryObj<typeof DecisionCard>} */
+export const Dismissed = {
+  args: { approval: { ...base, state: 'cancelled', dismissed: true } },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Dismissed')).toBeVisible();
+  },
+};
+
+/** Dismiss stands beside the choices and picks none of them.
+ * @type {StoryObj<typeof DecisionCard>} */
+export const Dismissible = {
+  args: {
+    approval: base,
+    onChoose: fn(async () => true),
+    onDismiss: fn(async () => {}),
+  },
+  play: async ({ args, canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Dismiss' }));
+    await expect(args.onDismiss).toHaveBeenCalled();
+    await expect(args.onChoose).not.toHaveBeenCalled();
+  },
+};
+
+/** @type {StoryObj<typeof DecisionCard>} */
 export const DeadlinePassed = {
   args: {
     approval: {
