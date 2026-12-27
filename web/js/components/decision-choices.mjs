@@ -74,7 +74,7 @@ const Choices = ({ detail, quoted, picked, open, onPick }) => {
 const Continue = ({ denied, required, go }) => {
   if (denied || required) {
     return html`<${ActionButton}
-      class="primary"
+      class="primary small"
       denied=${denied}
       opensDialog
       onClick=${() => go(required)}
@@ -85,6 +85,7 @@ const Continue = ({ denied, required, go }) => {
     label="Continue"
     menuLabel="More ways to continue"
     variant="primary"
+    small
     onClick=${() => go(false)}
     menu=${html`<button
       type="button"
@@ -145,7 +146,7 @@ export const ChoiceForm = ({
     />
     ${
       (denied || detail.options.some(open)) &&
-      html`<div class="actions">
+      html`<div class="actions control-row" data-size="small">
         <${Continue}
           denied=${denied}
           required=${!!option && needsNote(option)}

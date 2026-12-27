@@ -100,11 +100,16 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
-  margin-block-start: 0.4rem;
+  margin-block-start: 0.75rem;
   padding-block-end: 0.5rem;
 }
+/* Both halves sit straight on the card: a fill or a frame here would compete
+ * with the boxes of the choices. */
 .approval-split > .disclosure-body {
+  align-self: start;
   margin-top: 0;
+  padding: 0;
+  background: none;
 }
 .approval-answer {
   align-self: start;
@@ -126,7 +131,14 @@
 }
 .decision-choices {
   gap: 0.5rem;
-  padding: 0.25rem 0.75rem 0.75rem;
+  padding: 0;
+  border: 0;
+}
+.decision-choices > legend {
+  padding: 0;
+  margin-block-end: 0.5rem;
+  color: var(--muted);
+  font-size: 0.85rem;
 }
 /* Each choice is a box of its own, so no two read as one text. */
 .decision-choice {
@@ -134,7 +146,7 @@
   align-items: flex-start;
   gap: 0.6rem;
   padding: 0.6rem 0.75rem;
-  border: 1px solid var(--control-border);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   cursor: pointer;
