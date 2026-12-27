@@ -35,6 +35,7 @@ const STARTER =
 const STARTS = Object.freeze({
   'cli/commands/orchestrator-session.mjs': "a person's terminal",
   'cli/settings-edit.mjs': "a person's editor",
+  'core/process-group.mjs': 'own',
   'core/process.mjs': 'own',
   'executor/git-jail/remote.mjs': 'own',
   'executor/group-leader.mjs': 'in a job',

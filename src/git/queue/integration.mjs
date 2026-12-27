@@ -15,6 +15,7 @@ import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
 import { verifyRange } from './fast-forward.mjs';
 import { heldRepairs } from './hygiene.mjs';
+import { assertHooksRun } from './integration-guards.mjs';
 import {
   access,
   readBase,
@@ -280,6 +281,7 @@ export async function check(ctx, p, source, work) {
   const { jobs } = ctx.services;
   const policy = await policyFor(ctx, p);
   const job = await jobs.get(e.integration ?? '');
+  await assertHooksRun(ctx, job);
   if (['queued', 'leased', 'running'].includes(job.state)) {
     return;
   }

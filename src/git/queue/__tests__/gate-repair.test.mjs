@@ -370,3 +370,43 @@ it('queues each worker once if the process stops before saving', async () => {
   assert.equal(all.filter(job => job.metadata.repairFrom).length, 1);
   assert.equal(all.filter(job => job.kind === 'review').length, 1);
 });
+
+it('fails an entry whose repair no node can run because of Git hooks', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, policy);
+  const { ctx, p } = repo;
+  const { nodes, queue, settings } = t.services;
+  script(repo);
+  const ids = await submitAll(repo, ['bad']);
+  await settle(repo, async () => {
+    const entries = await entriesOf(repo);
+    return entries.get(ids.bad)?.state === 'repairing';
+  });
+  await settings.update('gitPolicy', {
+    prePush: [{ command: ['npm', 'run', 'lint'] }],
+  });
+  for (const name of ['capable', 'plain']) {
+    await nodes.register({ id: name, name, role: 'standalone', version: '1' });
+  }
+  const job = await queue.lease({
+    nodeId: 'plain',
+    unavailable: {},
+    noGitHooks: true,
+  });
+  assert.equal(job, null);
+  await processProject(ctx, p);
+  const waiting = await entriesOf(repo);
+  assert.equal(waiting.get(ids.bad)?.state, 'repairing');
+
+  await nodes.remove('capable', { by: 'test' });
+  await processProject(ctx, p);
+  const entries = await entriesOf(repo);
+  const entry = entries.get(ids.bad);
+  assert.equal(entry?.state, 'failed');
+  assert.match(
+    String(entry.reason),
+    /New failures in checks 1\. No matching node has the agent user that Git hooks need/
+  );
+  const [repair] = await repairs(repo);
+  assert.equal(repair.state, 'cancelled');
+});

@@ -103,6 +103,26 @@ All notable changes to Vespiary are listed here.
   removed node back.
 - A refused tunnel connection is now closed even when the client keeps its side open. Update the
   primary.
+- Fixed commands and agents that outlived what started them. A daemon command that reaches its
+  time limit now takes its child processes with it, and a headless orchestrator turn ends its whole
+  process group, so processes it leaves behind no longer keep running or hang a shutdown.
+- Stopping the daemon or losing leadership now stops every orchestrator at once, even if one of
+  them fails to stop. An account check no longer leaves a running headless turn looking idle.
+- Fixed Grok replies split into one line per streamed chunk.
+- `vespiary orchestrator attach` now says that a headless orchestrator has no terminal, and what to
+  use instead.
+- A job cancelled while its checks run now ends as cancelled, not as failed checks. A check that
+  times out is named.
+- Writing jobs with Git hooks no longer start on a node without an agent user and fail there. They
+  wait for one, and a merge queue entry that no registered node can run fails and says why. For a
+  satellite this counts hooks set in the project's overrides. Update the primary and satellites.
+- A seeded account that was renamed or removed no longer stops the daemon from starting. It logs a
+  warning.
+- `vespiary doctor` warns about programs and settings of the daemon's user that belong to another
+  user.
+- Fixed settings exports that an import refused because a person's projects were listed by id.
+- A usage reading is saved together with its alert, so a failed alert is raised again, and an
+  unchanged reading is not written again.
 
 ## 0.1.0 (2026-12-26)
 

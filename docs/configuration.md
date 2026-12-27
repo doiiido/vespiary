@@ -147,9 +147,12 @@ The daemon cannot consent at startup.
 
 Use `seed:` to declare settings, projects, people and accounts in the config file, for GitOps or
 unattended installs. On every start, the daemon adds only what is missing: settings sections nobody
-has written yet, and projects, people and accounts (by provider and label) that do not exist. It
-never overwrites later changes. To apply a seed over what exists, run
-`vespiary config import <file> --force`.
+has written yet, and projects and people that do not exist. It never overwrites later changes. To
+apply a seed over what exists, run `vespiary config import <file> --force`.
+
+The daemon does not add accounts from a seed; `init` and `config import` do. An account is found by
+its provider and label. If you rename or remove one, change the seed too: until then, every start
+logs a warning that names it, and applying the seed again adds it again.
 
 ```yaml
 seed:

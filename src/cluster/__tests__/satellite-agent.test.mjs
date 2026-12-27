@@ -39,6 +39,7 @@ describe('satellite agent', () => {
             capacity: 2,
             capabilities: ['agents'],
           },
+          executor: { agentUser: null },
         },
         services: {
           usageWindows: {
@@ -81,7 +82,7 @@ describe('satellite agent', () => {
     const reached = await agent.runOnce();
 
     assert.equal(reached, true);
-    assert.deepEqual(beats.slice(), [{ stats: { at: 1 } }]);
+    assert.deepEqual(beats.slice(), [{ stats: { at: 1, agentUser: false } }]);
 
     recording = true;
     await agent.runOnce();

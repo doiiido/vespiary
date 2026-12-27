@@ -8,11 +8,15 @@ import { TERMS } from '#web/lib/terms.mjs';
 import { accountReasons } from '../queue/fallbacks.mjs';
 import { by, queueSuite } from './queue-fixture.mjs';
 
+/** @import { Project } from '../types.d.ts' */
 /** @import { createTestServices } from '#test/services.mjs' */
 /** @import { NodeInfo, LeasedJob } from '../types.d.ts' */
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
+
+/** @type {Project} */
+let project;
 
 /**
  * @param {string} id @param {'member'|'satellite'} role
@@ -367,6 +371,120 @@ queueSuite(
     });
 
     describe('jobs every live node refuses', () => {
+      it('leaves writing jobs with Git hooks to a node that can run them, and says why they wait', async () => {
+        const { queue, projects, settings, jobs } = t.services;
+        const plain = await join('plain', 'member');
+        const isolated = await join('isolated', 'member');
+        await settings.update('gitPolicy', {
+          prePush: [{ command: ['npm', 'run', 'lint'] }],
+        });
+        await projects.update(project.id, { pushBranches: true });
+        const hooked = await enqueue('hooked');
+        const review = await enqueue('read only', { mode: 'ro' });
+        /**
+         * @param {string} nodeId @param {boolean} [noGitHooks]
+         * @returns {Promise<LeasedJob | null>} The leased job, or null.
+         */
+        const poll = (nodeId, noGitHooks) =>
+          queue.lease({
+            nodeId,
+            unavailable: {},
+            noFileProjects: true,
+            satelliteReady: () => true,
+            pendingTerms: ['ready:codex'],
+            noGitHooks,
+          });
+
+        const other = await poll('plain', true);
+        assert.equal(
+          other?.id,
+          review.id,
+          'jobs without hooks still run there'
+        );
+        const none = await poll('plain', true);
+        assert.equal(none, null);
+        const reason =
+          'no matching node has the agent user that Git hooks need';
+        const held = await queue.holds([plain]);
+        assert.deepEqual(held, { total: 1, reasons: { [reason]: 1 } });
+        const hold = await queue.jobHold(hooked.id, [plain]);
+        assert.equal(hold, reason);
+
+        const both = await queue.holds([plain, isolated]);
+        assert.equal(both.total, 0, 'another node may still take it');
+        const waiting = await jobs.get(hooked.id);
+        assert.equal(waiting.attempts, 0);
+        const leased = await poll('isolated', false);
+        assert.equal(leased?.id, hooked.id);
+        await queue.fail(hooked.id, leased.leaseToken, { error: 'x' });
+
+        // A project of its own can do without the hooks of every other one.
+        await projects.update(project.id, {
+          providerOverrides: { gitPolicy: { prePush: [] } },
+        });
+        const free = await enqueue('without');
+        const taken = await poll('plain', true);
+        assert.equal(taken?.id, free.id);
+        await projects.update(project.id, {
+          providerOverrides: { gitPolicy: { repoPrePush: true } },
+        });
+        await enqueue('repository hook');
+        const refused = await poll('plain', true);
+        assert.equal(refused, null);
+        const older = await poll('plain');
+        assert.equal(
+          older?.title,
+          'repository hook',
+          'an older node as before'
+        );
+
+        // A satellite reads the global policy from its own settings.
+        await join('sat', 'satellite');
+        await projects.update(project.id, { providerOverrides: {} });
+        const own = await enqueue('satellite settings');
+        const run = await poll('sat', true);
+        assert.equal(run?.id, own.id);
+      });
+
+      it('says the same in any order when one node lacks the model and one the agent user', async () => {
+        const { queue, projects, settings } = t.services;
+        const bare = await join('bare', 'member');
+        const modelled = await join('modelled', 'member');
+        await settings.update('swarm', {
+          nodeModels: [
+            { nodeId: 'modelled', provider: 'ollama', model: 'qwen:8b' },
+          ],
+        });
+        await settings.update('gitPolicy', {
+          prePush: [{ command: ['npm', 'run', 'lint'] }],
+        });
+        await projects.update(project.id, { pushBranches: true });
+        const job = await enqueue('local', { provider: 'ollama' });
+        const ask = { unavailable: {} };
+        await queue.lease({ ...ask, nodeId: 'modelled', noGitHooks: true });
+        await queue.lease({ ...ask, nodeId: 'bare' });
+
+        const reason =
+          'no matching node has both a model for Ollama (local) and the agent user that Git hooks need';
+        for (const nodes of [
+          [bare, modelled],
+          [modelled, bare],
+        ]) {
+          const hold = await queue.jobHold(job.id, nodes);
+          assert.equal(hold, reason);
+        }
+        const without = await queue.jobHold(job.id, [modelled]);
+        assert.equal(
+          without,
+          'no matching node has the agent user that Git hooks need'
+        );
+        const unmodelled = await queue.jobHold(job.id, [bare]);
+        assert.equal(
+          unmodelled,
+          'no online node has a model for Ollama (local)'
+        );
+      });
+
       it('says why a failover pin waits on a satellite without a usable account', async () => {
         const { queue, accounts, jobs } = t.services;
         const satellite = await join('sat', 'satellite');
@@ -550,7 +668,8 @@ queueSuite(
       assert.equal(third?.id, pinned.id);
     });
   },
-  services => {
+  (services, created) => {
     t = services;
+    project = created;
   }
 );

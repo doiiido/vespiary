@@ -115,17 +115,29 @@ const projectSeed = project => ({
 });
 
 /**
- * A person as a seed entry.
+ * A person as a seed entry, their projects by name and without deleted ones:
+ * an import refuses a project the instance does not have.
  *
  * @param {any} person - The person
+ * @param {any[]} projects - Every project
  * @returns {Record<string, unknown>} The seed entry
  */
-const personSeed = person => ({
+const personSeed = (person, projects) => ({
   name: person.name,
   roles: person.roles,
   aliases: person.aliases,
   description: person.description,
-  permissions: person.permissions,
+  permissions: person.permissions?.projects
+    ? {
+        ...person.permissions,
+        projects: person.permissions.projects.flatMap(
+          (/** @type {string} */ idOrName) =>
+            projects.find(({ id }) => id === idOrName)?.name ??
+            projects.find(({ name }) => name === idOrName)?.name ??
+            []
+        ),
+      }
+    : person.permissions,
   identities: person.identities,
   preferDm: person.preferDm,
 });
@@ -185,7 +197,9 @@ export const exportSeed = async (client, options) => {
     projects: projects.projects
       .filter((/** @type {any} */ project) => !isFileProject(project))
       .map(projectSeed),
-    people: people.people.map(personSeed),
+    people: people.people.map((/** @type {any} */ person) =>
+      personSeed(person, projects.projects)
+    ),
     accounts: accounts.accounts.map(accountSeed),
   };
 };

@@ -21,6 +21,8 @@ import { promisify } from 'node:util';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { processExists } from '#core/proc.mjs';
+import { runCommand } from '#core/process.mjs';
 import { VERSION } from '#core/version.mjs';
 import { namespace as usageLeases } from '#services/usage-lease.mjs';
 import { startDaemon } from '#src/daemon.mjs';
@@ -29,6 +31,7 @@ import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+/** @import { AccountsService } from '#services/types.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -246,6 +249,31 @@ describe('daemon', () => {
           }
         );
       }
+    }
+  );
+
+  it(
+    'ends all that a command of it started at the time limit',
+    { skip: process.platform === 'win32' && 'no process groups on Windows' },
+    async t => {
+      await using daemon = await startTestDaemon({ modules: [] });
+      assert.ok(daemon.url);
+      const script = 'sleep 60 & echo $!; wait';
+      const result = await runCommand('/bin/sh', ['-c', script], {
+        timeoutMs: 500,
+      });
+      assert.equal(result.errorCode, 'ETIMEDOUT');
+      const pid = Number(result.stdout);
+      assert.ok(pid > 0);
+      t.after(() => {
+        if (processExists(pid)) {
+          process.kill(pid, 'SIGKILL');
+        }
+      });
+      await waitUntil(() => !processExists(pid), {
+        what: 'the process of the command to end',
+        timeoutMs: 2000,
+      });
     }
   );
 
@@ -517,6 +545,118 @@ describe('daemon', () => {
     } finally {
       await second.stop();
     }
+  });
+
+  it('refuses a seeded chat channel nobody reviewed the terms of', async () => {
+    await using home = await tempDaemonHome();
+    const env = {
+      VESPIARY_HOME: home.path,
+      VESPIARY_LISTEN_PORT: '0',
+      VESPIARY_SOCKET: home.socket,
+    };
+    const loaded = await loadBootstrapConfig({ env });
+    const channels = [{ id: 'team', platform: 'telegram' }];
+    const seed = { ...loaded.seed, settings: { messaging: { channels } } };
+    await assert.rejects(
+      async () => {
+        const daemon = await startDaemon({
+          env,
+          config: { ...loaded, seed },
+          log: createLogger({ level: 'silent' }),
+          modules: [],
+          handleSignals: false,
+        });
+        await daemon.stop();
+      },
+      { code: 'E_INVALID', message: /^Review new integrations with/ }
+    );
+  });
+
+  it('starts without a seeded account that was renamed or removed since', async () => {
+    await using home = await tempDaemonHome();
+    const env = {
+      VESPIARY_HOME: home.path,
+      VESPIARY_LISTEN_PORT: '0',
+      VESPIARY_SOCKET: home.socket,
+    };
+    const loaded = await loadBootstrapConfig({ env });
+    const accounts = ['day', 'night'].map(label => ({
+      provider: /** @type {const} */ ('codex'),
+      label,
+      authKind: /** @type {const} */ ('cli_login'),
+    }));
+    /** @type {{ accounts?: string[] }[]} */
+    let lines = [];
+    /**
+     * Starts the daemon, lets a person change the accounts and stops it.
+     *
+     * @param {typeof loaded.seed} seed - The seed in its configuration
+     * @param {(accounts: AccountsService) => Promise<unknown>} [change] - What
+     * the person does
+     * @returns {Promise<{ names: string[], skipped: string[] }>} The accounts
+     * at the start, and those of the seed it warned of
+     */
+    const start = async (seed, change) => {
+      lines = [];
+      const daemon = await startDaemon({
+        env,
+        config: { ...loaded, seed },
+        log: createLogger({
+          level: 'warn',
+          destination: { write: line => void lines.push(JSON.parse(line)) },
+        }),
+        modules: [],
+        handleSignals: false,
+      });
+      try {
+        const service = daemon.ctx.services.accounts;
+        const list = await service.list();
+        await change?.(service);
+
+        return {
+          names: list
+            .map(({ provider, label }) => `${provider}/${label}`)
+            .toSorted(),
+          skipped: lines.flatMap(line => line.accounts ?? []),
+        };
+      } finally {
+        await daemon.stop();
+      }
+    };
+
+    /** @type {string[]} */
+    const ids = [];
+    await start(loaded.seed, async service => {
+      for (const account of accounts) {
+        const { id } = await service.create(account);
+        ids.push(id);
+      }
+      // Another provider's account of the same label is not the seeded one.
+      await service.create({
+        provider: 'claude',
+        label: 'day',
+        authKind: 'cli_login',
+      });
+    });
+    const [day, night] = ids;
+    const seed = { ...loaded.seed, accounts };
+    const seeded = await start(seed, service =>
+      service.update(day, { label: 'early' })
+    );
+    assert.deepEqual(seeded, {
+      names: ['claude/day', 'codex/day', 'codex/night'],
+      skipped: [],
+    });
+    const renamed = await start(seed, service => service.remove(night));
+    assert.deepEqual(renamed, {
+      names: ['claude/day', 'codex/early', 'codex/night'],
+      skipped: ['codex/day'],
+    });
+    const removed = await start(seed);
+    assert.deepEqual(removed, {
+      names: ['claude/day', 'codex/early'],
+      skipped: ['codex/day', 'codex/night'],
+    });
   });
 
   it('replaces a stale socket but refuses to start next to a live daemon', async () => {

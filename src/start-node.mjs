@@ -87,10 +87,20 @@ const assertNotRunning = async (config, pidfile) => {
  */
 const seedAndRegister = async (services, { config, env, nodeId, log }) => {
   await services.terms.defer();
-  await checkBootstrapTerms(services, config.seed);
+  const missing = await checkBootstrapTerms(services, config.seed);
+
+  if (missing.length > 0) {
+    log.warn(
+      { accounts: missing },
+      'left out seeded accounts that do not exist: take a renamed or removed one out of the seed, add a new one with vespiary init --config <file>'
+    );
+  }
+
+  // Nobody is here to accept the terms of an account.
+  const seed = { ...config.seed, accounts: [] };
   const seeded = await applySeed({
     services,
-    seed: config.seed,
+    seed,
     env,
     /**
      * Refuses a seeded project in Vespiary's own folders.

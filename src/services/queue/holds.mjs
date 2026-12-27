@@ -15,7 +15,7 @@ import { childRoot } from '../review/children.mjs';
 import { routeJob } from './fallbacks.mjs';
 import { boundToNode } from './job-node.mjs';
 import { schedulingMetadata } from './metadata.mjs';
-import { nodeHold, offerReader } from './node-holds.mjs';
+import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
 import { possibleTarget } from './node-target.mjs';
 
 /** @import { QueueFilters } from './listing.mjs' */
@@ -130,7 +130,13 @@ export const jobHold = async (deps, id, nodes) => {
     deps,
     row,
     { nodes, live: liveNodes(nodes, now) },
-    { offerOf: offerReader(deps), accounts, fallbacks, now }
+    {
+      offerOf: offerReader(deps),
+      hookedOn: hookReader(deps),
+      accounts,
+      fallbacks,
+      now,
+    }
   );
   return hold?.reason ?? null;
 };
@@ -316,7 +322,8 @@ async function holdReason(deps, row, fleet, { paused, ...policy }) {
  * @param {number} now - Snapshot time
  * @returns {Promise<{ limited: Set<string>, reasons: Map<any, any>, resets:
  * Map<any, any>, accounts: Account[], accountHold: ReturnType<typeof
- * accountHolds>, offerOf: ReturnType<typeof offerReader> }>} The provider and
+ * accountHolds>, offerOf: ReturnType<typeof offerReader>,
+ * hookedOn: ReturnType<typeof hookReader> }>} The provider and
  * account limits of this snapshot.
  */
 async function providerLimits(deps, now) {
@@ -348,6 +355,7 @@ async function providerLimits(deps, now) {
     accounts,
     accountHold: accountHolds(deps),
     offerOf: offerReader(deps),
+    hookedOn: hookReader(deps),
   };
 }
 

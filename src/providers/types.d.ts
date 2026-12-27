@@ -87,6 +87,8 @@ export type ProviderEventType =
 export interface ProviderEvent {
   type: ProviderEventType;
   text?: string;
+  /** Text: a piece of a message, which goes on in the next `chunk` */
+  chunk?: boolean;
   /** Tool name */
   name?: string;
   /** Tool input */

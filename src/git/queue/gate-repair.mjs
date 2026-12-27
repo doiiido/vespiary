@@ -17,6 +17,7 @@ import {
   unfinished,
 } from './gate-workers.mjs';
 import { supersede } from './hygiene.mjs';
+import { assertHooksRun } from './integration-guards.mjs';
 import { digest } from './policy.mjs';
 import { inherit } from './repair-origin.mjs';
 import { reviewed, sourceBranch } from './state.mjs';
@@ -186,6 +187,7 @@ async function advance(queue, e) {
   }
   const { jobs } = ctx.services;
   const job = await jobs.get(gate.job);
+  await assertHooksRun(ctx, job, gate.failure);
   if (unfinished.has(job.state)) {
     return;
   }

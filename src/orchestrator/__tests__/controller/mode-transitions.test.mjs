@@ -153,12 +153,19 @@ describe('orchestrator controller (tmux mode)', () => {
     const stopping = Promise.withResolvers();
     /** @type {unknown[]} */
     const signals = [];
-    child.kill = signal => {
-      signals.push(signal);
-      child.emit('error', new Error('kill failed'));
-      stopping.resolve(null);
-      return false;
-    };
+    // The pid is made up, so no signal may leave this test.
+    t.mock.method(
+      process,
+      'kill',
+      (/** @type {number} */ _pid, /** @type {unknown} */ signal) => {
+        if (signal === 0) {
+          return true;
+        }
+        signals.push(signal);
+        stopping.resolve(null);
+        throw new Error('kill failed');
+      }
+    );
     orchestrator.headless.spawn = () => child;
     await services.settings.update('orchestrator', { mode: 'headless' });
     await orchestrator.tick();
@@ -196,6 +203,7 @@ describe('orchestrator controller (tmux mode)', () => {
     await orchestrator.restart({ by: 'admin' });
     assert.equal(alertsOf(h, kind).length, 1);
     assert.equal(tmux.sessions.length, 0);
+    Object.assign(child, { exitCode: 1 });
     child.emit('close', 1);
     await waitUntil(() => orchestrator.headless.probe() === 'present', {
       what: 'late exit',

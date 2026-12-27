@@ -171,6 +171,7 @@ export const fill = async runtime => {
       gpuCapacity: runtime.ctx.config.cluster.gpuCapacity,
       labels: runtime.ctx.config.cluster.labels,
       unavailable,
+      noGitHooks: !runtime.isolated,
       ...('remote' in runtime.queue && {
         accounts: runtime.ctx.services.accounts,
       }),

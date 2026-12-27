@@ -99,6 +99,10 @@ For example, set `prePush` to
 `[{"command":["npm","test"],"cwd":".","timeoutSeconds":600,"failure":"block"}]`.
 The isolated wrapper runs commands in order after the agent exits successfully,
 before the executor commits remaining files and pushes. Output goes to job stderr.
+Hooks need a node with a separate [agent user](security.md#agent-user). Writing jobs that push a
+branch wait for one. A satellite reads the global Git policy from its own settings, so only hooks
+in a project's overrides keep its jobs off a satellite. A merge queue entry waits while a suitable
+node is busy, draining or offline. If no registered node has an agent user, it fails and says so.
 Use `warn` to continue on failure. Repository hook mode invokes Git's pre-push hook
 without a ref update stream. Manual retry pushes are blocked when hooks require a new isolated job.
 

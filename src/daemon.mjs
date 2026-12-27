@@ -1,4 +1,5 @@
 import { clearListenEnv, takeListenFds } from '#core/activation.mjs';
+import { endCommands, leadGroups } from '#core/process-group.mjs';
 import { useJailFor } from '#executor/git-jail/index.mjs';
 import { openStore } from '#store/index.mjs';
 
@@ -23,6 +24,7 @@ export const startDaemon = async (options = {}) => {
   const listenFds = takeListenFds(options.env ?? process.env);
 
   clearListenEnv(process.env);
+  leadGroups();
 
   const node = await loadNode(options);
   const { config, log } = node;
@@ -39,6 +41,10 @@ export const startDaemon = async (options = {}) => {
   const shutdown = new Shutdown(log);
 
   shutdown.defer(() => store.close());
+  // launchd kills the daemon's own group only, 20 s after it asked.
+  if (process.platform === 'darwin') {
+    shutdown.deferLast(endCommands);
+  }
 
   try {
     const daemon = await bootNode(node, {

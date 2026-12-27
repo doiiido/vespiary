@@ -202,6 +202,11 @@ export async function finishGate(run, supervisor, io, runAgent) {
     if (!failure) {
       return { exit, setupError: null };
     }
+    // The stop ended the check, so its result says nothing about the work.
+    const reason = /** @type {Supervisor['reason']} */ (supervisor.reason);
+    if (reason === 'cancelled') {
+      return { exit: { ...exit, code: 1 }, setupError: null };
+    }
     const setupError = `${GATE_FAILURE_PREFIX}\n${failure.error}`;
     const args = resumeArgs(
       gate.resumeArgs,

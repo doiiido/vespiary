@@ -7,6 +7,7 @@ import { toLeasedJob } from '../../job-model.mjs';
 import { getValue, setValue } from '../../kv.mjs';
 import { lockNodeLeases, runsAgents, runsProviderJobs } from '../../nodes.mjs';
 import { withPreviousReview } from '../../review/context.mjs';
+import { hookProjects } from '../git-hooks.mjs';
 import { freeNodes } from '../job-node.mjs';
 import { leaseTurns } from '../lease-turns.mjs';
 import { recordOffer } from '../node-holds.mjs';
@@ -46,17 +47,19 @@ const replayedLease = async (deps, { nodeId, requestId }) => {
 };
 
 /**
- * What leasing needs of the node's row: whether it drains, its capabilities
- * and its platform. Undefined for a node that never registered or was removed.
+ * What leasing needs of the node's row: whether it drains, its capabilities,
+ * its platform and its role. Undefined for a node that never registered or was
+ * removed.
  *
  * @param {QueueDeps} deps - The store
  * @param {string} nodeId - The node
  * @returns {Promise<Row | undefined>} The row
  */
 const nodeRow = ({ store }, nodeId) =>
-  store.get('SELECT draining, capabilities, platform FROM nodes WHERE id = ?', [
-    nodeId,
-  ]);
+  store.get(
+    'SELECT draining, capabilities, platform, role FROM nodes WHERE id = ?',
+    [nodeId]
+  );
 
 /**
  * Whether a node may take another job: it runs agents, is not draining and is
@@ -150,16 +153,22 @@ const roomFor = async (deps, request, node) => {
  *
  * @param {QueueDeps} deps - Services
  * @param {LeaseRequest} request - Node
- * @param {{ node: Row | undefined, now: number }} at - The node's row and the
- * current time
+ * @param {{ node: Row | undefined, now: number, hooked: string[] }} at - The
+ * node's row, the current time and the projects it cannot run Git hooks for
  * @returns {Promise<Row | undefined>} Claimed job
  */
-const claimWithRoom = async (deps, request, { node, now }) => {
+const claimWithRoom = async (deps, request, { node, now, hooked }) => {
   const full = await fullProviders(deps, request);
   const skip = [...new Set([...platformSkips(node), ...full])];
   const gpuWaits = await gpuFull(deps, request);
   const turns = await leaseTurns(deps, request.nodeId);
-  const row = await claimFirst(deps, request, { now, skip, gpuWaits, turns });
+  const row = await claimFirst(deps, request, {
+    now,
+    skip,
+    gpuWaits,
+    hooked,
+    turns,
+  });
   await turns.save(row);
   const blocked = turns.blocked();
   if (!row && blocked) {
@@ -201,9 +210,15 @@ const leaseInTx = async (deps, request) => {
 
   const room = await roomFor(deps, request, node);
   const now = clock.now();
+  /** @type {string[]} */
+  let hooked = [];
+  if (request.noGitHooks) {
+    hooked = await hookProjects(deps, node?.role);
+  }
+
   const claiming = room
-    ? claimWithRoom(deps, request, { node, now })
-    : claimSignedCandidate(deps, request, now);
+    ? claimWithRoom(deps, request, { node, now, hooked })
+    : claimSignedCandidate(deps, request, { now, hooked });
   const row = await claiming;
 
   if (!row) {

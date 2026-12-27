@@ -129,7 +129,7 @@ const claimFitting = async (deps, request, routed, turns) => {
  * Claim in queue order, paging past unavailable targets without starving later jobs.
  * @param {QueueDeps} deps - Services
  * @param {LeaseRequest} request - Node
- * @param {{now:number,skip:string[],gpuWaits:boolean,turns:Turns}} filter - Capacity, time and whose turn it is
+ * @param {{now:number,skip:string[],gpuWaits:boolean,hooked:string[],turns:Turns}} filter - Capacity, time and whose turn it is
  * @returns {Promise<Row|undefined>} Claimed job
  */
 export const claimFirst = async (deps, request, filter) => {

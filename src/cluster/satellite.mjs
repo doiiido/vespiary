@@ -134,10 +134,11 @@ const capacityStats = async (ctx, log) => {
 };
 
 /**
- * Heartbeats with the host stats and the job limit this node applies, which
- * comes from its own settings the primary cannot read, and mirrors the
- * primary's drain flag and capabilities. The limit rides in the stats, which
- * an older primary keeps without reading.
+ * Heartbeats with the host stats, the job limit this node applies, which
+ * comes from its own settings the primary cannot read, and whether it has an
+ * agent user, which Git hooks need. Mirrors the primary's drain flag and
+ * capabilities. What it reports rides in the stats, which an older primary
+ * keeps without reading.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {RemoteQueueClient} client - The primary's client
@@ -163,6 +164,7 @@ const heartbeat = async (ctx, client, log) => {
       // An alert here stays here, and jobs wait on the primary. Nothing is
       // said before the first try, so the primary keeps what it knows.
       ...(gitSandbox !== undefined && { gitSandbox }),
+      agentUser: ctx.config.executor.agentUser !== null,
     },
   });
 

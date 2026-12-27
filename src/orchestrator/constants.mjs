@@ -137,8 +137,19 @@ export const MAX_LISTED = 5;
 /** The longest a headless turn may run. */
 export const TURN_TIMEOUT_MS = 60 * 60_000;
 
-/** How long a turn told to stop has before it is killed. */
-export const KILL_GRACE_MS = 10_000;
+/**
+ * How long a turn told to stop has before it is killed. With the wait below it
+ * stays under `LEADER_STOP_TIMEOUT_MS` and `STOP_TIMEOUT_MS` in
+ * src/constants.mjs, or the store closes before the turn's session and usage
+ * are saved.
+ */
+export const KILL_GRACE_MS = 5000;
+
+/**
+ * How long a turn whose CLI exited or was killed waits for a command that
+ * still holds its output.
+ */
+export const OUTPUT_GRACE_MS = 2000;
 
 /**
  * The turn output kept for the pane view, and the stderr kept for an error

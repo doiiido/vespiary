@@ -2,7 +2,7 @@ import type { DoctorState, PanePrompt, Tmux } from './tmux/types.d.ts';
 export type { DoctorState, PanePrompt, Tmux };
 export type { PaneState, PaneView, Presence } from './tmux/types.d.ts';
 export type { TmuxProbe, TmuxRunner } from './tmux/types.d.ts';
-import type { ChildProcess } from 'node:child_process';
+import type { ChildProcess, SpawnOptions } from 'node:child_process';
 
 import type { Settings } from '#config/types.d.ts';
 import type {
@@ -333,16 +333,19 @@ export interface TurnResult {
   signedOut: boolean;
   /** The usage windows the provider reported during the turn. */
   windows: ObservedWindow[];
+  /** It ended while a command it started still ran, or held its output. */
+  leftover: boolean;
 }
 
 export type Spawner = (
   command: string,
   args: string[],
+  /** `detached`: it leads a process group of its own, which stops as a whole. */
   options: {
     cwd: string;
     env: Record<string, string>;
     stdio: ['pipe', 'pipe', 'pipe'];
-  }
+  } & Pick<SpawnOptions, 'detached'>
 ) => ChildProcess;
 
 export interface LastTurn {

@@ -5,11 +5,8 @@ import { maskPane } from '#web/lib/pane-lines.mjs';
 
 import { startPause } from './account.mjs';
 import { TURN_TIMEOUT_MS } from './constants.mjs';
-import {
-  HeadlessTermination,
-  runHeadlessTurn,
-  turnUsage,
-} from './headless.mjs';
+import { HeadlessTermination } from './headless-termination.mjs';
+import { runHeadlessTurn, turnUsage } from './headless.mjs';
 import { launchTarget } from './instances.mjs';
 import {
   completeTurn,
@@ -172,6 +169,7 @@ export class HeadlessDriver {
       onUncertain: this.termination.mark,
       onSubmit,
     });
+    await this.termination.ended(result, runtime);
 
     if (!result.completed) {
       result.error ??= 'provider exited without confirming turn completion';

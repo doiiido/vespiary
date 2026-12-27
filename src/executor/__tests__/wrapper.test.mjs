@@ -407,6 +407,40 @@ it('says that the disk was full instead of reporting a failed check', async t =>
   assert.equal(exitKind(item, status, { resource: null, message }), 'disk');
 });
 
+it('names a check that takes too long', async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-slow-'));
+  const jobId = 'slow';
+  const files = createPaths(dir.path).job(jobId);
+  const checks = [['true'], ['sleep', '30']];
+  await mkdir(files.dir, { recursive: true });
+  await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+    version: 1,
+    jobId,
+    attempt: 'first',
+    provider: 'claude',
+    parser: 'claude',
+    model: null,
+    command: '/bin/false',
+    args: [],
+    cwd: dir.path,
+    stdin: 'ignore',
+    timeoutMs: 1000,
+    setup: null,
+    checks,
+    checksEnv: ['PATH'],
+  });
+  await runExecWrapper({ home: dir.path, jobId });
+  const status = await readJson(files.status, null);
+  const item = /** @type {any} */ ({
+    stopping: null,
+    state: { timeoutMin: 1, job: { metadata: { checks } } },
+  });
+  assert.equal(
+    describeFailure(item, status, ''),
+    'timed out after 1 min (swarm.jobTimeoutMin) in `sleep 30`'
+  );
+});
+
 it('turns an otherwise successful launch into a failure on a blocking hook', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-pre-push-'));
   const home = dir.path;

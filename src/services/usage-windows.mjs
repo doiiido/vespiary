@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { z } from 'zod';
 
 import { MINUTE_MS } from '#core/constants.mjs';
@@ -366,9 +368,16 @@ const record = async (deps, input) => {
   );
   /** @type {UsageWindowsRecord} */
   const next = { provider: data.provider, accountId: data.accountId, windows };
-  await setValue(deps, { namespace: USAGE_WINDOWS_KV, key, value: next });
+  // An idle orchestrator reports the same reading every minute.
+  if (isDeepStrictEqual(known, next)) {
+    return next;
+  }
 
-  await usageAlert(deps, known, next, now);
+  // Together: the same reading comes again, but would never warn again.
+  await deps.tx.run(async () => {
+    await setValue(deps, { namespace: USAGE_WINDOWS_KV, key, value: next });
+    await usageAlert(deps, known, next, now);
+  });
   return next;
 };
 

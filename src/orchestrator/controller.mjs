@@ -276,9 +276,10 @@ export class Orchestrator {
     this.runtime.active = true;
     this.coordinator.join(this.runtime.member());
     await this.runtime.restore();
-    this.#unsubscribers = subscribeEvents(this);
+    // Stopped meanwhile, nothing would end what starts here.
+    this.#unsubscribers = this.runtime.active ? subscribeEvents(this) : [];
 
-    if (this.tickMs > 0) {
+    if (this.runtime.active && this.tickMs > 0) {
       this.#timer = every(
         this.tickMs,
         () => this.tick(),

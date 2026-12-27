@@ -225,33 +225,33 @@ export const termsOwner = request => {
 };
 
 /** Bootstrap has no person present. Only replay previously seeded connections.
+ * An account that was renamed or removed since must not keep the daemon down.
  * @param {Services} services - Local services
  * @param {BootstrapConfig['seed']} seed - Configuration
+ * @returns {Promise<string[]>} The `provider/label` of each seeded account
+ * that does not exist
  */
 export const checkBootstrapTerms = async (services, seed) => {
-  const message =
-    'Review new integrations with vespiary init --config <file> before starting the daemon';
-  if (seed.accounts.length) {
-    const existing = await services.accounts.list();
-    if (
-      seed.accounts.some(
-        spec =>
-          !existing.some(
-            item => item.label === spec.label && item.provider === spec.provider
-          )
-      )
-    ) {
-      throw invalid(message);
-    }
-  }
   for (const [section, value] of Object.entries(seed.settings)) {
     if (settingsConnections({ [section]: value }).length) {
       const written = await services.settings.isWritten(section);
       if (!written) {
-        throw invalid(message);
+        throw invalid(
+          'Review new integrations with vespiary init --config <file> before starting the daemon'
+        );
       }
     }
   }
+  const existing = await services.accounts.list();
+
+  return seed.accounts
+    .filter(
+      spec =>
+        !existing.some(
+          item => item.label === spec.label && item.provider === spec.provider
+        )
+    )
+    .map(({ provider, label }) => `${provider}/${label}`);
 };
 
 export { currentReceipt } from '#services/terms.mjs';

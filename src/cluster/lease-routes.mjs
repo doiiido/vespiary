@@ -197,6 +197,18 @@ const satelliteProject = async (ctx, project) => {
 };
 
 /**
+ * What the node's own row says about the jobs it can run.
+ *
+ * @param {NodeInfo} node - The satellite
+ * @returns {{ labels: string[], noGitHooks: boolean }} Its part of the lease
+ */
+const nodeAbilities = node => ({
+  labels: node.labels,
+  // A satellite of an older version does not say, and leases as before.
+  noGitHooks: node.stats.agentUser === false,
+});
+
+/**
  * Leases the next job for a satellite, with its project and agent access.
  *
  * @param {ModuleContext} ctx - The module context
@@ -226,7 +238,7 @@ const leaseJob = async (ctx, request) => {
     memoryBlocked: estimate => {
       wait.memoryBlocked = estimate;
     },
-    labels: node.labels,
+    ...nodeAbilities(node),
     projects: body.projects,
     unavailable: body.unavailable,
     signedOut: body.signedOut,

@@ -35,8 +35,12 @@ const SIGNED_OUT = 'signed out';
  * Whether the persistent session is ready for delivery.
  */
 export async function reconcileAccount(...args) {
-  const [{ runtime }] = args;
+  const [{ runtime, headless }] = args;
   const { draftWait } = runtime;
+  if (headless.running) {
+    // This check can end the pass, and the turn goes on.
+    await headless.tick();
+  }
   const ready = await reconcile(...args);
   if (draftWait?.alerted && !runtime.draftWait) {
     await endAlerts(
