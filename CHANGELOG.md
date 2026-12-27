@@ -9,6 +9,8 @@ All notable changes to Vespiary are listed here.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
 - Alerts explains empty results for each filter. Select mode uses a dedicated checkbox column
   on desktop and phone layouts.
+- The merge queue now checks GitHub rulesets even when classic checks are disabled and explains
+  how to configure a base branch with no required checks. Update the primary first.
 
 ## 0.1.1 (2026-12-27)
 
