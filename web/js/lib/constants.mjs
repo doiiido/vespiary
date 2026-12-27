@@ -362,8 +362,23 @@ export const API_BASE = '/api/v1';
 /** Pause before reopening the event stream after the browser gave up on it. */
 export const LIVE_RETRY_MS = 5000;
 
+/** An event stream that first opens later than this missed something. */
+export const LIVE_LATE_MS = 1000;
+
 /** Debounce of reloads triggered by live events. */
 export const LIVE_RELOAD_DEBOUNCE_MS = 300;
+
+/**
+ * The longest a reload waits for live events to pause. Not shorter, or a busy
+ * stream would keep every open list loading.
+ */
+export const LIVE_RELOAD_MAX_WAIT_MS = 2000;
+
+/**
+ * After a restart of the daemon the pages come back, and reload, spread over
+ * this long, so it does not get them all at once.
+ */
+export const LIVE_REOPEN_SPREAD_MS = 1000;
 
 /** Quiet time after typing in a search before it asks the server. */
 export const SEARCH_DEBOUNCE_MS = 250;

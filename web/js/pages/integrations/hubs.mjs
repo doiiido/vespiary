@@ -176,7 +176,7 @@ export const Mirror = ({ hub, apply }) => {
     reader.addEventListener('error', () => set('Cannot read bundle'));
     reader.readAsDataURL(file);
   };
-  return html`<section class="stack">
+  return html`<section class="stack hub-source">
     <h3>${name}</h3>
     ${sourceLink(url, `Open ${name} source`)}
     ${hub.signer && hub.signer !== 'unsigned' ? html`<pre>Verified ${hub.signer}</pre>` : html`<strong>${hub.source.keys || hub.source.key ? 'Awaiting signed index' : 'Unsigned hub — publisher identity is unverified.'}</strong>`}

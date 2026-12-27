@@ -26,6 +26,10 @@ dialog:has(.device-dialog, .device-sign-in) {
 dialog::backdrop {
   background: var(--backdrop);
 }
+/* The name of a hub on its buttons may not fit on one line of a phone. */
+.hub-source > button {
+  white-space: normal;
+}
 dialog > form,
 dialog > .dialog-body {
   display: grid;

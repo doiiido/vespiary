@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { FormActions } from '../../../components/fields/form-actions.mjs';
 import { Icon } from '../../../components/icons.mjs';
@@ -10,7 +10,7 @@ import { api } from '../../../lib/api.mjs';
 import { html } from '../../../lib/html.mjs';
 import { loginEnded } from '../../../lib/login.mjs';
 import { useResource } from '../../../lib/use-resource.mjs';
-import { useFollow } from './follow.mjs';
+import { cancelLogin, useFollow } from './follow.mjs';
 import { SessionProgress } from './progress.mjs';
 import { StartForm } from './start.mjs';
 
@@ -27,6 +27,51 @@ export const isRunningConflict = error => {
   const { status, message } = /** @type {any} */ (error ?? {});
 
   return status === 409 && /already running/.test(message ?? '');
+};
+
+/**
+ * Starts sign-ins. One whose answer comes after the dialog closed is stopped
+ * right away: nobody follows it, and only the answer has its id.
+ *
+ * @param {string} accountId - The account
+ * @param {(session: any) => void} update - Takes the sign-in
+ * @param {(error: Error | null) => void} fail - Takes a start's error, null
+ * for a new try
+ * @returns {{ busy: boolean, start: (method: string) => Promise<void> }}
+ * Whether a start runs, and what starts one with a method
+ */
+const useStart = (accountId, update, fail) => {
+  const [busy, setBusy] = useState(false);
+  const closed = useRef(false);
+  // A plain effect's cleanup runs only after the next paint.
+  useLayoutEffect(
+    () => () => {
+      closed.current = true;
+    },
+    []
+  );
+  /** @param {string} method - The method picked */
+  const start = async method => {
+    setBusy(true);
+    fail(null);
+    try {
+      const started = await api.post(
+        `/accounts/${encodeURIComponent(accountId)}/login`,
+        { method }
+      );
+      if (closed.current) {
+        void cancelLogin(started);
+      } else {
+        update(started);
+      }
+    } catch (caught) {
+      fail(/** @type {Error} */ (caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return { busy, start };
 };
 
 /**
@@ -77,7 +122,6 @@ export const SignIn = ({ account, onClose, onDone }) => {
   );
   const [session, setSession] = useState(/** @type {any} */ (null));
   const [error, setError] = useState(/** @type {Error | null} */ (null));
-  const [busy, setBusy] = useState(false);
   /** @param {any} next - The sign-in's newest state */
   const update = next => {
     setSession(next);
@@ -87,19 +131,7 @@ export const SignIn = ({ account, onClose, onDone }) => {
     }
   };
   useFollow(session, update, setError);
-  /** @param {string} method - The method picked */
-  const start = async method => {
-    setBusy(true);
-    setError(null);
-    try {
-      const started = await api.post(`/accounts/${id}/login`, { method });
-      update(started);
-    } catch (caught) {
-      setError(/** @type {Error} */ (caught));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { busy, start } = useStart(account.id, update, setError);
   let body = html`<${SkeletonCard} shape="form" />`;
   if (session) {
     body = html`<${SessionProgress}

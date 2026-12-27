@@ -108,6 +108,12 @@ dialog.wide.full {
   padding: 0.75rem;
   overflow-y: auto;
 }
+/* Browsers wrap the body in this box, which has to shrink for it to scroll. */
+.changes-files::details-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
 .file-tree {
   margin: 0;
   padding: 0;

@@ -1,5 +1,8 @@
-import { expect, within, waitFor } from 'storybook/test';
+import { expect, userEvent, within, waitFor } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
+import { connectLive, disconnectLive } from '../../lib/live.mjs';
+import { location as route, navigate } from '../../lib/router.mjs';
 import { LogsPage } from '../../pages/logs.mjs';
 import { expectLiveAlignment, openStream } from './live-alignment.mjs';
 
@@ -225,5 +228,172 @@ export const Mixed = {
     // The description links to the job already.
     await expect(canvas.queryByRole('link', { name: 'Job leased' })).toBeNull();
     await expect(canvasElement).not.toHaveTextContent(/job\.leased|n_0000/);
+  },
+};
+
+/** @type {EventTarget} */
+let events;
+
+/**
+ * Replaces the event stream of the app with one the story drives.
+ *
+ * @returns {() => void} Puts the stream of the app back
+ */
+const driveStream = () => {
+  const { stream } = api;
+  events = Object.assign(new EventTarget(), { close() {} });
+  api.stream = () => /** @type {EventSource} */ (events);
+  connectLive();
+  return () => {
+    disconnectLive();
+    api.stream = stream;
+  };
+};
+
+/**
+ * Lets the feed miss two alerts and open again. The next alert gets through.
+ *
+ * @param {number} at - When the first happened
+ * @returns {() => void} Restores what the daemon answers
+ */
+const missTwo = at => {
+  /** @type {typeof entries} */
+  const missed = ['Disk almost full', 'Disk full'].map((text, index) => ({
+    id: `e${7 + index}`,
+    source: 'event',
+    type: 'alert',
+    category: 'alerts',
+    level: 'warning',
+    subject: null,
+    nodeId: 'n_0000000000000000000001',
+    at: at + index,
+    data: { text },
+  }));
+  responses.set('logs', {
+    entries: [...entries, ...missed].toSorted((a, b) => b.at - a.at),
+    next: null,
+  });
+  // A page waits a random time before it asks. Storybook's own spies need it.
+  const { random } = Math;
+  Math.random = () => 0;
+  events.dispatchEvent(new Event('open'));
+  events.dispatchEvent(new Event('open'));
+  Math.random = random;
+  const next = { id: 9, type: 'alert', at: Date.now() + 1000 };
+  const event = { ...next, nodeId: 'n_1', data: { text: 'Disk replaced' } };
+  events.dispatchEvent(
+    new MessageEvent('alert', { data: JSON.stringify(event) })
+  );
+
+  return () => responses.set('logs', { entries, next: null });
+};
+
+/**
+ * What happened while the feed was away joins the list, which stays as it is.
+ *
+ * @type {StoryObj<typeof LogsPage>}
+ */
+export const MissedEvents = {
+  beforeEach: driveStream,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findAllByRole('link', { name: 'Update docs' });
+    const [, newest] = canvas.getAllByRole('row');
+    const restore = missTwo(Date.now());
+    try {
+      await canvas.findByText(/Disk full/);
+      const rows = canvas.getAllByRole('row');
+      await expect(rows).toHaveLength(entries.length + 4);
+      await expect(rows[1]).toHaveTextContent('Disk replaced');
+      await expect(rows[2]).toHaveTextContent('Disk full');
+      await expect(rows[3]).toHaveTextContent('Disk almost full');
+      await expect(rows[4]).toBe(newest);
+    } finally {
+      restore();
+    }
+  },
+};
+
+/**
+ * Further down the page they wait, and then go where the log has them.
+ *
+ * @type {StoryObj<typeof LogsPage>}
+ */
+export const MissedWhileReading = {
+  beforeEach: driveStream,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findAllByRole('link', { name: 'Update docs' });
+    const [, newest] = canvas.getAllByRole('row');
+    canvasElement.style.minHeight = '300vh';
+    window.scrollTo({ top: 500 });
+    // Older than the newest entry.
+    const restore = missTwo(Date.now() - MINUTE / 2);
+    try {
+      const button = await canvas.findByRole('button', {
+        name: '3 new entries',
+      });
+      await userEvent.click(button);
+      const rows = canvas.getAllByRole('row');
+      await expect(rows).toHaveLength(entries.length + 4);
+      await expect(rows[1]).toHaveTextContent('Disk replaced');
+      await expect(rows[2]).toBe(newest);
+      await expect(rows[3]).toHaveTextContent('Disk full');
+      await expect(rows[4]).toHaveTextContent('Disk almost full');
+    } finally {
+      restore();
+      canvasElement.style.minHeight = '';
+      window.scrollTo({ top: 0 });
+    }
+  },
+};
+
+/**
+ * What was missed is read with the filters of the page, and no longer wanted
+ * once they change.
+ *
+ * @type {StoryObj<typeof LogsPage>}
+ */
+export const MissedBeforeAFilter = {
+  beforeEach: driveStream,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await canvas.findAllByRole('link', { name: 'Update docs' });
+    const original = window.location.href;
+    const originalRoute = route.value;
+    const { fetch } = globalThis;
+    const answer = Promise.withResolvers();
+    /** @type {Set<string | null>} */
+    const levels = new Set();
+    globalThis.fetch = async (input, init) => {
+      const response = await fetch(input, init);
+      const { pathname, searchParams } = new URL(String(input), original);
+      const level = searchParams.get('minLevel');
+      if (pathname.endsWith('/logs')) {
+        levels.add(level);
+        if (level !== 'warning') {
+          await answer.promise;
+          init?.signal?.throwIfAborted();
+        }
+      }
+
+      return response;
+    };
+    const restore = missTwo(Date.now());
+    try {
+      await waitFor(() => expect([...levels]).toEqual(['info']));
+      restore();
+      navigate('/logs?level=warning', { replace: true });
+      await waitFor(() => expect([...levels]).toEqual(['info', 'warning']));
+      await canvas.findAllByRole('link', { name: 'Update docs' });
+      answer.resolve(undefined);
+      await new Promise(resolve => setTimeout(resolve, 100));
+      await expect(canvas.queryByText(/Disk/)).toBeNull();
+    } finally {
+      restore();
+      globalThis.fetch = fetch;
+      window.history.replaceState(null, '', original);
+      route.value = originalRoute;
+    }
   },
 };

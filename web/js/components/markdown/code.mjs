@@ -10,6 +10,8 @@ import { MARKDOWN_LIMITS } from './limits.mjs';
 const aliases = new Map(
   Object.entries({
     js: 'javascript',
+    mjs: 'javascript',
+    cjs: 'javascript',
     jsx: 'javascript',
     ts: 'typescript',
     tsx: 'typescript',

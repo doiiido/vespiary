@@ -16,7 +16,7 @@ import { html } from '../lib/html.mjs';
 import { subscribe } from '../lib/live.mjs';
 import { PageBudget, readMore, REPLAY } from '../lib/paging.mjs';
 import { location, setQuery } from '../lib/router.mjs';
-import { useResource } from '../lib/use-resource.mjs';
+import { followLive, useResource } from '../lib/use-resource.mjs';
 import { LIVE_LIST_TOP_PX, scrollToNewest } from './live-list-scroll.mjs';
 import { filtersOf, LogFiltersBar } from './logs/filters.mjs';
 import { useLogNames } from './logs/references.mjs';
@@ -29,8 +29,23 @@ import { fromLive, logsQuery, passes, toRow } from './logs/rows.mjs';
 const MAX_LIVE = 500;
 
 /**
+ * Puts an entry where the log has it: one that was missed can be older than
+ * the newest.
+ *
+ * @param {LogEntry[]} entries - Newest first
+ * @param {LogEntry} entry - The entry
+ * @returns {LogEntry[]} All of them
+ */
+const insert = (entries, entry) => {
+  const older = entries.findIndex(({ at }) => at <= entry.at);
+
+  return entries.toSpliced(older < 0 ? entries.length : older, 0, entry);
+};
+
+/**
  * Hands each live event that passes the filters, and is not shown yet, to
- * `add`.
+ * `add`. Once the feed opens late or again, reads what was missed until then
+ * as well.
  *
  * @param {LogFilters} filters - The filters
  * @param {{ current: Set<string> }} shown - The ids shown or waiting
@@ -38,18 +53,40 @@ const MAX_LIVE = 500;
  * @returns {void}
  */
 const useLiveEntries = (filters, shown, add) => {
-  useEffect(
-    () =>
-      subscribe('*', event => {
-        const entry = { ...fromLive(event), fresh: true };
+  useEffect(() => {
+    const controller = new AbortController();
 
-        if (!shown.current.has(entry.id) && passes(entry, filters)) {
-          shown.current.add(entry.id);
-          add(entry);
-        }
-      }),
-    [JSON.stringify(filters)]
-  );
+    /** @param {LogEntry} entry - One that passes the filters */
+    const show = entry => {
+      if (!shown.current.has(entry.id)) {
+        shown.current.add(entry.id);
+        add({ ...entry, fresh: true });
+      }
+    };
+    const unsubscribe = subscribe('*', event => {
+      const entry = fromLive(event);
+
+      if (passes(entry, filters)) {
+        show(entry);
+      }
+    });
+    const stopCatchUp = followLive([], 0, async () => {
+      try {
+        const newest = await api.get(`/logs?${logsQuery(filters, null)}`, {
+          signal: controller.signal,
+        });
+        newest.entries.toReversed().forEach(show);
+      } catch {
+        // The list stays as it is.
+      }
+    });
+
+    return () => {
+      unsubscribe();
+      stopCatchUp();
+      controller.abort();
+    };
+  }, [JSON.stringify(filters)]);
 };
 
 /**
@@ -93,9 +130,9 @@ const pageReader = (filters, shown, set) => async (before, signal, budget) => {
 };
 
 /**
- * What takes a live entry: the top of the list while the reader is at the
- * top, the oldest entry dropped past `MAX_LIVE`, and the waiting list while
- * they are down the page, kept to one past `MAX_LIVE`.
+ * What takes a live entry: the list while the reader is at the top, the
+ * oldest entry dropped past `MAX_LIVE`, and the waiting list while they are
+ * down the page, kept to one past `MAX_LIVE`.
  *
  * @param
  * {PageSetters & { shown:{current:Set<string>}, setWaiting: PageSetters['setEntries'] }}
@@ -110,19 +147,19 @@ const liveAdder = set => entry => {
   }
 
   set.setEntries(current => {
-    if (current.length < MAX_LIVE) {
-      return [entry, ...current];
+    const all = insert(current, entry);
+
+    if (all.length <= MAX_LIVE) {
+      return all;
     }
 
-    const kept = [entry, ...current].slice(0, MAX_LIVE);
-
     // A later cursor read must be able to bring discarded rows back.
-    for (const dropped of current.slice(MAX_LIVE - 1)) {
+    for (const dropped of all.slice(MAX_LIVE)) {
       set.shown.current.delete(dropped.id);
     }
     set.setNext(REPLAY);
 
-    return kept;
+    return all.slice(0, MAX_LIVE);
   });
 };
 
@@ -140,7 +177,7 @@ const reveal = (waiting, setEntries, setWaiting, first) => () => {
     void first();
     return;
   }
-  setEntries(current => [...waiting, ...current]);
+  setEntries(current => waiting.reduceRight(insert, current));
   setWaiting(() => []);
 };
 

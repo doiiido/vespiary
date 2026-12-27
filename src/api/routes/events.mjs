@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { z } from 'zod';
 
 import { categoryOf, levelName, levelOf } from '#services/log-levels.mjs';
@@ -9,7 +11,11 @@ import { callerFilter, PRIVATE_PREFIX } from '../auth/event-filter.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { eventScope } from '../auth/scope/events.mjs';
 import { accessHolds } from '../auth/scope/stream-access.mjs';
-import { RECENT_SCAN_PAGES, REPLAY_PAGE } from '../constants.mjs';
+import {
+  RECENT_SCAN_PAGES,
+  REPLAY_PAGE,
+  REPLAY_WAIT_MS,
+} from '../constants.mjs';
 import { continuation } from '../continuation.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { queryList } from '../query-schemas.mjs';
@@ -202,6 +208,19 @@ const resumeFrom = (request, since) => {
 };
 
 /**
+ * Waits until a stream takes another event, or closed. Without a pause Node
+ * sends nothing, and a long replay would only fill the connection and end it.
+ *
+ * @param {SseStream} stream - The stream
+ * @returns {Promise<void>}
+ */
+const room = async stream => {
+  while (!stream.closed() && !stream.ready()) {
+    await sleep(REPLAY_WAIT_MS);
+  }
+};
+
+/**
  * Sends the stored events after `since`, page by page, as the caller may hear
  * of them.
  *
@@ -234,6 +253,7 @@ const replayStored = async (ctx, { stream, since, types, filter }) => {
       const shown = await filter(event);
 
       if (shown) {
+        await room(stream);
         stream.send(frame(shown));
       }
     }

@@ -45,10 +45,7 @@ export const LiveBadge = ({ state = connection.value, paused, toggle }) => {
     >`;
   }
   const name = `${status} – ${paused ? 'resume' : 'pause'} live updates`;
-  return html`<${Tooltip}
-    content=${paused ? name : 'Pause live updates'}
-    toggleOnClick=${false}
-  >
+  return html`<${Tooltip} content=${name} toggleOnClick=${false}>
     <button type="button" class=${look} aria-label=${name} onClick=${toggle}>
       ${text}
     </button>

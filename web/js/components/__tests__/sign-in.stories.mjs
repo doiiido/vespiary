@@ -1,4 +1,5 @@
-import { expect, spyOn, userEvent, within } from 'storybook/test';
+import { useState } from 'preact/hooks';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -64,6 +65,65 @@ export const ManualCommand = {
         selector: '.disclosure-body > code',
       })
     ).toBeVisible();
+  },
+};
+
+let started = Promise.withResolvers();
+
+/**
+ * A dialog that can be closed.
+ *
+ * @param {any} props - What the sign-in gets
+ * @returns {any} Markup for the dialog.
+ */
+const Closable = props => {
+  const [open, setOpen] = useState(true);
+
+  return open
+    ? html`<${SignIn} ...${props} onClose=${() => setOpen(false)} />`
+    : html`<p>Closed</p>`;
+};
+
+/**
+ * Closed before the node answered the start, so nobody follows the sign-in:
+ * it is stopped as soon as its id is known.
+ *
+ * @type {StoryObj<typeof SignIn>}
+ */
+export const ClosedWhileStarting = {
+  args: {
+    account: { id: 'claude', provider: 'claude' },
+    onClose: () => {},
+  },
+  render: args => html`<${Closable} ...${args} />`,
+  beforeEach: () => {
+    started = Promise.withResolvers();
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/login-tools'
+        ? { tools: [] }
+        : { flows: [{ method: 'claudeai', label: 'Claude account' }] }
+    );
+    const post = spyOn(api, 'post').mockImplementation(() => started.promise);
+    const del = spyOn(api, 'del').mockResolvedValue(null);
+    return () => {
+      for (const spy of [get, post, del]) {
+        spy.mockRestore();
+      }
+    };
+  },
+  play: async ({ canvas }) => {
+    const start = await canvas.findByRole('button', { name: 'Start sign-in' });
+    await userEvent.click(start);
+    await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
+    await canvas.findByText('Closed');
+    await expect(api.del).not.toHaveBeenCalled();
+    started.resolve({ id: 'login_1', state: 'waiting_for_code' });
+    await waitFor(() =>
+      expect(api.del).toHaveBeenCalledExactlyOnceWith(
+        '/login-sessions/login_1',
+        { keepalive: true }
+      )
+    );
   },
 };
 

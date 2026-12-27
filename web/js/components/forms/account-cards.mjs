@@ -94,7 +94,8 @@ export const AccountCards = ({ accounts, onSignIn, reload }) =>
  * @returns {Markup} The form or its button
  */
 export const AddAccount = ({ count, provider, onDone, onCancel }) => {
-  const [open, setOpen] = useState(false);
+  // It stays open when the first account shows up after all.
+  const [open, setOpen] = useState(count === 0);
   /** @param {any} account - The account just added */
   const added = account => {
     setOpen(false);

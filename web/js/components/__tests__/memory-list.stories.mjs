@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks';
 import {
   expect,
   fireEvent,
@@ -11,6 +12,7 @@ import {
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { MemoryPage } from '../../pages/memory.mjs';
+import { Retrieval } from '../../pages/memory/retrieval.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { MemoryList } from '../memory-list.mjs';
@@ -794,6 +796,37 @@ export const RetrievalAfterEdit = {
     await expect(canvas.getByLabelText('Task description')).toHaveValue(
       'Update the Dockerfile'
     );
+  },
+};
+
+/**
+ * A project added elsewhere sorts first after the task was typed: it is still
+ * run for the project shown then.
+ *
+ * @type {StoryObj<typeof MemoryPage>}
+ */
+export const RetrievalProjectAdded = {
+  render: () => {
+    const [projects, change] = useState([project]);
+    return html`<button type="button" onClick=${() => change([other, project])}>
+        Add API
+      </button>
+      <${Retrieval}
+        open=${true}
+        close=${() => {}}
+        projects=${projects}
+        project=""
+        revision=${0}
+        create=${() => {}}
+      />`;
+  },
+  play: async ({ canvas }) => {
+    await userEvent.type(canvas.getByLabelText('Task description'), 'Task');
+    await userEvent.click(canvas.getByText('Add API'));
+    await canvas.findByRole('option', { name: 'API' });
+    await expect(
+      canvas.getByRole('combobox', { name: 'Job project' })
+    ).toHaveValue(project.id);
   },
 };
 

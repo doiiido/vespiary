@@ -318,6 +318,26 @@ export const NestedCode = {
   },
 };
 
+/**
+ * The extensions of ES and CommonJS modules highlight as JavaScript.
+ *
+ * @type {StoryObj<typeof CodeBlock>}
+ */
+export const ModuleCode = {
+  render: () =>
+    html`<div class="markdown">
+      <${CodeBlock} text="const a = 1;" language="mjs" />
+      <${CodeBlock} text="const b = 2;" language="cjs" />
+    </div>`,
+  play: async ({ canvasElement }) => {
+    await waitFor(
+      () =>
+        expect(canvasElement.querySelectorAll('.hljs-keyword')).toHaveLength(2),
+      { timeout: 10_000 }
+    );
+  },
+};
+
 const SLOW = '[a]('.repeat(2900);
 
 /**

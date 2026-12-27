@@ -5,6 +5,7 @@ import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import { api, ApiError } from '../../lib/api.mjs';
 import { RESULT_SUMMARY_CHARS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
+import { MergeContext } from '../../lib/queue-resource.mjs';
 import { jobPath, location, navigate } from '../../lib/router.mjs';
 import { status } from '../../lib/status.mjs';
 import {
@@ -24,6 +25,7 @@ import { LogPanel } from '../../pages/job/log-view.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { GATE_ERROR, GATE_OUTPUT } from './gate-failure-output.mjs';
+import { lane, refused } from './merge-fixtures.mjs';
 import { restoreSpies } from './restore-spies.mjs';
 import storyLayout from './story-layout.module.css';
 
@@ -682,6 +684,63 @@ export const ResultHeadingNavigation = {
       post.mockRestore();
       get.mockRestore();
     }
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const NotQueued = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async endpoint => {
+      switch (endpoint.split('?')[0]) {
+        case jobPath(JOB.id):
+          return {
+            ...JOB,
+            kind: 'agent',
+            metadata: { ...JOB.metadata, pushed: true },
+          };
+        case `${jobPath(JOB.id)}/output`:
+          return { text: 'Finished', next: 8 };
+        case `/projects/${PROJECT.id}`:
+          return PROJECT;
+        case '/approvals':
+          return { approvals: [] };
+        case `${jobPath(JOB.id)}/usage`:
+          return { totals: { records: 0 } };
+        case `${jobPath(JOB.id)}/samples`:
+          return { samples: [] };
+        default:
+          return [];
+      }
+    });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${MergeContext.Provider}
+      value=${{
+        data: [
+          lane([], {
+            project: PROJECT.id,
+            refused: [{ ...refused[0], id: JOB.id }],
+          }),
+        ],
+        loading: false,
+        error: null,
+        reload: async () => {},
+        replace: () => {},
+      }}
+    >
+      <${JobPage} id=${JOB.id} />
+    <//>`,
+  play: async ({ canvas }) => {
+    const notice = await canvas.findByText(
+      'Approved, but not queued: automatic queuing was off.'
+    );
+    await expect(notice).toBeVisible();
+    // The page reads the output as well, which the mock has to answer.
+    await canvas.findByText('Finished');
+    await expect(
+      canvas.getByRole('button', { name: 'Add to merge queue' })
+    ).toBeVisible();
   },
 };
 

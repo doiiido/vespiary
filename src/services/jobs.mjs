@@ -40,6 +40,7 @@ import {
 import { latestReview, latestRound } from './merge-policy.mjs';
 import { jobNotices as notices } from './notification-query.mjs';
 import { clampLimit } from './pagination.mjs';
+import { refusals } from './refusals.mjs';
 import { reviewContext } from './review/context.mjs';
 import { outsideReview } from './review/state.mjs';
 
@@ -411,9 +412,10 @@ const removeOne = async (deps, id, actor) => {
  * clock and the home's paths
  * @param {{ projects: ProjectsService }} services - The projects service
  * @returns {BoundOperations<{ get: typeof get, tree: typeof tree, setStack:
- * typeof setStack, mergeLabels: typeof mergeLabels, projectsOf: typeof
- * projectsOf, branchHistory: typeof branchHistory, continuedWork: typeof
- * continuedWork, reviewContext: typeof reviewContext, latestReview: typeof latestReview, latestRound: typeof
+ * typeof setStack, mergeLabels: typeof mergeLabels, refusals: typeof
+ * refusals, projectsOf: typeof projectsOf, branchHistory: typeof
+ * branchHistory, continuedWork: typeof continuedWork, reviewContext: typeof
+ * reviewContext, latestReview: typeof latestReview, latestRound: typeof
  * latestRound, list: typeof list, notices: typeof notices, count: typeof count,
  * page: typeof page, counts: typeof counts, files: typeof files, readOutput:
  * typeof readOutput, readFile: typeof readFile, readResult: typeof readResult,
@@ -431,6 +433,7 @@ export const createJobsService = (deps, { projects }) =>
       tree,
       setStack,
       mergeLabels,
+      refusals,
       projectsOf,
       branchHistory,
       continuedWork,

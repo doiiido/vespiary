@@ -22,6 +22,7 @@ import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
 import { gateFailureSummary } from '../lib/gate-failure.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
+import { dropReason } from '../lib/merge-reasons.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { jobPath, location, navigate, setQuery } from '../lib/router.mjs';
@@ -204,6 +205,7 @@ const Overview = ({ job, reload, tab, setTab }) => {
       ${!job.autopilot?.reason?.includes(job.pushError) && html`<${PushNotice} reason=${job.pushError} commit=${job.metadata?.commits > 0 && job.metadata.pushed === false ? job.metadata.commit : null} />`}
       <${ReviewHistory} job=${job} reload=${reload} approval=${approval} />
       <${JobApprovals} pending=${pending} />
+      <${RefusalNotice} reason=${job.refused} />
       ${job.catalog ? html`<${JobCatalog} catalog=${job.catalog} />` : null}
       <div class="job-details-layout">
         <div class="grid pair">
@@ -307,12 +309,23 @@ export const JobPage = ({ id }) => {
   );
   return html`<${JobView}
     key=${id}
-    job=${{ ...job.data, commitRoot: lanes[0]?.commitRoot, bases: lanes.map((/** @type {any} */ lane) => lane.base), merge: mergeEntries(merges.data).find(e => e.id === id) }}
+    job=${{ ...job.data, commitRoot: lanes[0]?.commitRoot, bases: lanes.map((/** @type {any} */ lane) => lane.base), merge: mergeEntries(merges.data).find(e => e.id === id), refused: lanes.flatMap((/** @type {any} */ lane) => lane.refused ?? []).find(r => r.id === id)?.reason }}
     reload=${job.reload}
     tab=${tab}
     setTab=${setTab}
   />`;
 };
+
+/**
+ * @param {{reason?:string}} props - Why the merge queue did not take approved work
+ * @returns {any} Markup for the notice, or nothing.
+ */
+const RefusalNotice = ({ reason }) =>
+  reason
+    ? html`<${Notice} tone="warn" role="status">
+        <p>Approved, but not queued: ${dropReason(reason)}.</p>
+      <//>`
+    : null;
 
 /**
  * @param {{job:any}} props - Reviewed work and eligible branches

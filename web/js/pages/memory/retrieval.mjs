@@ -155,6 +155,20 @@ const Results = ({ result, add }) => {
   </div>`;
 };
 
+/** @param {KeyboardEvent} event - Prompt keyboard shortcut */
+const submitOnShortcut = event => {
+  if (
+    event.key === 'Enter' &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.isComposing
+  ) {
+    event.preventDefault();
+    /** @type {HTMLTextAreaElement} */ (
+      event.currentTarget
+    ).form?.requestSubmit();
+  }
+};
+
 /**
  * @param {Props} props - Project filter and available projects
  * @returns {{
@@ -163,7 +177,7 @@ const Results = ({ result, add }) => {
  * input: RefObject<HTMLTextAreaElement | null>;
  * valid: boolean;
  * body: string;
- * setBody: Dispatch<StateUpdater<string>>;
+ * setBody: (text: string) => void;
  * submit: Submission;
  * enter: (event: KeyboardEvent) => void;
  * current: (Result & { revision: number; body: string; projectId: string
@@ -184,6 +198,18 @@ const useRetrieval = ({ projects, project, revision }) => {
     )
   );
   const input = useRef(/** @type {HTMLTextAreaElement|null} */ (null));
+  /**
+   * Keeps the project shown with the text typed for it, since a project added
+   * elsewhere can become the first of the list.
+   *
+   * @param {string} text - Task description
+   */
+  const write = text => {
+    setBody(text);
+    if (projectId) {
+      setProject(projectId);
+    }
+  };
   const valid = Boolean(projectId && body.trim());
   const submit = useSubmit(async () => {
     if (!valid) {
@@ -198,17 +224,6 @@ const useRetrieval = ({ projects, project, revision }) => {
     });
     setResult({ ...data, body, projectId, revision });
   });
-  /** @param {KeyboardEvent} event - Prompt keyboard shortcut */
-  const enter = event => {
-    if (
-      event.key === 'Enter' &&
-      (event.ctrlKey || event.metaKey) &&
-      !event.isComposing
-    ) {
-      event.preventDefault();
-      input.current?.form?.requestSubmit();
-    }
-  };
   const current =
     result?.revision === revision &&
     result.body === body &&
@@ -221,9 +236,9 @@ const useRetrieval = ({ projects, project, revision }) => {
     input,
     valid,
     body,
-    setBody,
+    setBody: write,
     submit,
-    enter,
+    enter: submitOnShortcut,
     current,
   };
 };

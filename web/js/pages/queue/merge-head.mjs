@@ -110,7 +110,7 @@ export function MergeHead(props) {
         >${paused ? 'Paused' : status}<//
       >
     </div>
-    ${!approvals && html`<${Automatic} ...${{ lane, run }} />`}
+    ${!approvals && lane.automatic !== undefined && html`<${Automatic} ...${{ lane, run }} />`}
     <div class="merge-controls control-row" data-size="small">
       ${approvals ? html`<${Grants} ...${{ lane, run }} />` : html`<${Controls} ...${{ lane, run, paused, blocked }} />`}
     </div>

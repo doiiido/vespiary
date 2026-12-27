@@ -22,13 +22,16 @@
   font-weight: normal;
   overflow-wrap: anywhere;
 }
-.console-card > header > .row,
-.console-tools {
+.console-card > header > .row {
   flex-wrap: nowrap;
   gap: 0.125rem;
 }
-.console-font {
+.console-font,
+.console-buttons {
   display: inline-flex;
+}
+.console-buttons {
+  gap: 0.375rem;
 }
 .console-tools button.badge {
   cursor: pointer;

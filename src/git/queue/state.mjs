@@ -16,7 +16,7 @@ import { MERGE_QUEUE_ACTOR, QUEUE_NAMESPACE } from './constants.mjs';
 import { sendDigest, stamp, stampLandings, tally } from './digest.mjs';
 import { missingOrConflict } from './errors.mjs';
 import { dismiss } from './gate-workers.mjs';
-import { digest, laneFor } from './policy.mjs';
+import { digest, joinsByItself, laneFor } from './policy.mjs';
 import { group } from './summary.mjs';
 import { settingsChanged, underTerms } from './terms.mjs';
 
@@ -88,17 +88,11 @@ export async function readLane(ctx, p, target, enrollment) {
   const { key, terms, base, policy } = await laneFor(ctx, p, target);
   const stored = await ctx.services.kv.get(QUEUE_NAMESPACE, key);
   const lane = stored && underTerms(stored, terms);
-  if (enrollment) {
-    const overrides = /** @type {{queueReviewedWork?:boolean}|undefined} */ (
-      p.providerOverrides.mergeQueue
-    );
-    const requested =
-      enrollment.autopilot && overrides?.queueReviewedWork !== false;
-    const automatic =
-      lane?.automatic ?? (requested || policy.queueReviewedWork);
-    if (!automatic) {
-      throw conflict('Enable automatic enrollment for this merge queue');
-    }
+  if (
+    enrollment &&
+    !(lane?.automatic ?? joinsByItself(p, policy, enrollment.autopilot))
+  ) {
+    throw conflict('Enable automatic enrollment for this merge queue');
   }
   return (
     lane ?? {

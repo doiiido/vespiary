@@ -129,6 +129,20 @@ All notable changes to Vespiary are listed here.
 - A channel with an empty `issueBase` option links issues to `instance.issueBase`.
 - Saving a channel in the dashboard sends only the fields you changed, so an old form no longer
   undoes changes made elsewhere in the meantime.
+- The merge queue says why it did not take approved work: under **Approved, but not queued** on
+  the queue page and on the job page. **Queue reviewed work** now shows what happens to work the
+  autopilot approves, and only on a project's first branch, which is where approved work goes.
+  Update every node that can run the merge queue or serve the dashboard.
+- Fixed the dashboard missing events and showing stale data: pages reload after the live stream
+  reopens, busy pages reload within two seconds, an older answer no longer replaces a newer status,
+  and a change made while a page loads is read again. The log view adds missed entries in order,
+  and a long event replay no longer ends the connection.
+- Fixed dashboard forms and dialogs that changed under you: a model download or removal keeps the
+  chosen node, a new job and a memory search keep their project, the first account form stays open,
+  and closing a sign-in cancels one that starts late.
+- Smaller dashboard and accessibility fixes: the changed files list scrolls, buttons fit on phones,
+  **Wrap lines** shows that it is on, `.mjs` and `.cjs` code is highlighted, a cancelled passkey
+  prompt says so, and a satellite that never connected is not called offline.
 
 ## 0.1.0 (2026-12-26)
 

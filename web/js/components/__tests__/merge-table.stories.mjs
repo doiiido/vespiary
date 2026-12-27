@@ -17,6 +17,7 @@ import {
   manyRetired,
   openQueue,
   outcomes,
+  refused,
   retired,
 } from './merge-fixtures.mjs';
 
@@ -361,13 +362,13 @@ export const Failed = tab('failed', all, async ({ canvas, canvasElement }) => {
   ).toBeVisible();
 });
 
-const refused =
+const rejection =
   'The lightweight review rejected the result in CHANGELOG.md. Queue a fix or submit the change on the current target for a new review';
 export const LongReason = tab(
   'failed',
   [
     entry('j_rejected', 'failed', {
-      reason: refused,
+      reason: rejection,
       unchanged: true,
       ci: { state: 'none' },
     }),
@@ -381,7 +382,7 @@ export const LongReason = tab(
     ).toHaveTextContent('Queue fix');
     summary.focus();
     const focused = await canvas.findByRole('tooltip');
-    await expect(focused).toHaveTextContent(refused);
+    await expect(focused).toHaveTextContent(rejection);
     await userEvent.keyboard('{Escape}');
     await expect(canvas.queryByRole('tooltip')).toBeNull();
     await userEvent.click(summary);
@@ -444,6 +445,26 @@ export const History = tab('history', outcomes, async ({ canvasElement }) => {
     '#/queue?view=merge&entry=j_landed&base=main'
   );
 });
+
+/** @type {StoryObj} */
+export const Refused = {
+  parameters: { entries: waiting },
+  render: () => page([lane(waiting, { refused })]),
+  play: async ({ canvas, canvasElement }) => {
+    const list = within(
+      canvas.getByRole('list', { name: 'Approved, but not queued' })
+    );
+    const [manual, dependent] = list.getAllByRole('listitem');
+    await expect(manual).toHaveTextContent('Automatic queuing was off');
+    await expect(
+      within(manual).getByRole('link', { name: refused[0].title })
+    ).toHaveAttribute('href', '#/jobs/j_manual');
+    await expect(dependent).toHaveTextContent(
+      'Work it depends on is not in the queue'
+    );
+    await expectNoOverflow(canvasElement);
+  },
+};
 
 /** @type {StoryObj} */
 export const HistoryWithoutAudit = {
@@ -606,12 +627,19 @@ export const SeparateQueues = {
   render: (_, { parameters }) =>
     page([
       lane(parameters.entries),
-      lane(parameters.entries, { key: 'next', base: 'next' }),
+      lane(parameters.entries, {
+        key: 'next',
+        base: 'next',
+        automatic: undefined,
+      }),
     ]),
   play: async ({ canvasElement }) => {
     const [first, second] = [
       ...canvasElement.querySelectorAll('.merge-lane'),
     ].map(card => within(/** @type {HTMLElement} */ (card)));
+    const automatic = { name: 'Queue reviewed work' };
+    await expect(first.getByRole('switch', automatic)).toBeVisible();
+    await expect(second.queryByRole('switch', automatic)).toBeNull();
     await open(first, 'History');
     await first.findByText('1–50 of 60');
     await userEvent.click(first.getByRole('button', { name: 'Next' }));

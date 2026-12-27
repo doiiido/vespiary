@@ -12,7 +12,7 @@ import { usePoll } from '../../../lib/use-poll.mjs';
  * @param {{ id: string }} session - The sign-in
  * @returns {Promise<void>}
  */
-const cancelLogin = async session => {
+export const cancelLogin = async session => {
   try {
     await api.del(`/login-sessions/${encodeURIComponent(session.id)}`, {
       keepalive: true,

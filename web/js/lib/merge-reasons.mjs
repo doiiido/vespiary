@@ -143,7 +143,7 @@ const failures = [
   ],
 ];
 
-/** Why the queue itself dropped an entry.
+/** Why the queue dropped an entry, or did not take an approval.
  * @type {[RegExp, string][]} */
 const drops = [
   [/^Review no longer covers this head/, 'the work changed after its review'],
@@ -159,8 +159,18 @@ const drops = [
   [/^Missing read-only review/, 'its review no longer exists'],
   [
     /^(?:Latest review must approve|Review loop has no current approval).*/,
-    'its latest review does not approve this commit',
+    'its latest review has not approved this commit',
   ],
+  [
+    /^(?:Enable automatic enrollment|Review approval requires manual).*/,
+    'automatic queuing was off',
+  ],
+  [/^Queue dependencies first/, 'work it depends on is not in the queue'],
+  [
+    /^Source branch or reviewed commit already queued/,
+    'another job in the queue has the same branch or commit',
+  ],
+  [/^Already queued/, 'it was removed from the queue before'],
   [
     /^Expected pushed work from this remote/,
     'its branch is not pushed to this repository',
@@ -238,8 +248,8 @@ const failedReason = e => {
   return known ?? `${plain}.${adviceOn(e, plain)}`;
 };
 
-/** @param {string} [reason] - Stored reason of a retirement
- * @returns {string} Why the queue dropped the entry, to follow a colon */
+/** @param {string} [reason] - Stored reason of a retirement or a refusal
+ * @returns {string} Why the queue does not have the work, to follow a colon */
 export const dropReason = reason => {
   const text = bareReason(reason);
   return translate(drops, text) ?? text;

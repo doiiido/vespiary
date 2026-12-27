@@ -215,6 +215,7 @@
   min-width: 0;
 }
 .preference-row > .row {
+  justify-content: flex-end;
   margin-left: auto;
   gap: 0.85rem;
 }

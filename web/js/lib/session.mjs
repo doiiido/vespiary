@@ -124,12 +124,14 @@ export const describePasskeyError = error => {
     return error.message;
   }
 
-  if (error instanceof WebAuthnError) {
-    return WEBAUTHN_MESSAGES[error.code] ?? error.message;
+  // What cancelling the browser's window throws, also inside the library's
+  // own error, whose message is only a link to the specification.
+  if (error instanceof Error && error.name === 'NotAllowedError') {
+    return 'The passkey prompt was cancelled or timed out.';
   }
 
-  if (error instanceof DOMException && error.name === 'NotAllowedError') {
-    return 'The passkey prompt was cancelled or timed out.';
+  if (error instanceof WebAuthnError) {
+    return WEBAUTHN_MESSAGES[error.code] ?? error.message;
   }
 
   return error instanceof Error ? error.message : String(error);

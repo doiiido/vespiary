@@ -55,6 +55,7 @@ export const MERGE_ROUTES = [
         )
       );
       const labels = await ctx.services.jobs.mergeLabels([...new Set(ids)]);
+      const refused = await readRefusals(ctx, queues);
       /** @type {Map<string,Viewed>} */
       const views = new Map();
       for (const queue of queues) {
@@ -68,8 +69,12 @@ export const MERGE_ROUTES = [
         }
       }
 
-      return queues.map(queue => ({
+      return queues.map((queue, i) => ({
         ...queue,
+        // Approved work goes to the first branch of its project.
+        refused: refused.filter(
+          r => i === queues.findIndex(other => other.project === r.project)
+        ),
         entries: queue.entries.map(entry => {
           const landing = views.get(queue.key + entry.id);
           const job = labels.get(entry.id);
@@ -114,6 +119,20 @@ export const MERGE_ROUTES = [
     },
   },
 ];
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Awaited<ReturnType<typeof lanes>>} queues - Every queue
+ * @returns {ReturnType<ModuleContext['services']['jobs']['refusals']>} Approved
+ * work outside the queues, which must not hide them if it fails
+ */
+async function readRefusals(ctx, queues) {
+  try {
+    return await ctx.services.jobs.refusals(queues);
+  } catch (err) {
+    ctx.log.warn({ err }, 'Could not read why the merge queue refused work');
+    return [];
+  }
+}
 /** Limit each fresh owner sign-in to one landing authorization, including
  * concurrent decisions on different nodes.
  * @param {ModuleContext} ctx - Daemon

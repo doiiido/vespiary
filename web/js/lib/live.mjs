@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 
 import { api } from './api.mjs';
-import { EVENT_TYPES, LIVE_RETRY_MS } from './constants.mjs';
+import { EVENT_TYPES, LIVE_LATE_MS, LIVE_RETRY_MS } from './constants.mjs';
 
 /** @import { ConnectionState, LiveEvent } from '../types.d.ts' */
 
@@ -21,6 +21,12 @@ export const CONNECTION_TEXT = Object.freeze({
 });
 /** @type {Set<{ patterns: string[], fn: (event: LiveEvent) => void }>} */
 const subscribers = new Set();
+/** @type {Set<() => void>} */
+const reopenListeners = new Set();
+/** When the stream was first asked for, since the page load or the sign-in. */
+let asked = 0;
+/** Whether it was open since then. */
+let opened = false;
 /** @type {EventSource | null} */
 let source = null;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -79,6 +85,7 @@ const dispatch = message => {
  */
 const closeSource = () => {
   clearTimeout(retryTimer);
+  retryTimer = undefined;
   source?.close();
   source = null;
 };
@@ -93,6 +100,15 @@ const closeSource = () => {
 const watchStream = stream => {
   stream.addEventListener('open', () => {
     connection.value = 'open';
+    // A new stream sends no id, so the daemon replays nothing to it.
+    const missed = opened || Date.now() - asked > LIVE_LATE_MS;
+    opened = true;
+
+    if (missed) {
+      for (const listener of reopenListeners) {
+        listener();
+      }
+    }
   });
   stream.addEventListener('error', () => {
     if (stream.readyState !== EventSource.CLOSED) {
@@ -102,8 +118,7 @@ const watchStream = stream => {
     }
 
     connection.value = 'offline';
-    stream.close();
-    source = null;
+    closeSource();
     onDropped?.();
     retryTimer = setTimeout(
       () => connectLive({ dropped: onDropped }),
@@ -127,7 +142,8 @@ const bindLifecycle = () => {
 
   lifecycleBound = true;
   window.addEventListener('pagehide', () => {
-    resumeOnShow = source !== null;
+    // Also in the pause before a retry, whose timer closing drops.
+    resumeOnShow = source !== null || retryTimer !== undefined;
     closeSource();
   });
   window.addEventListener('pageshow', event => {
@@ -155,6 +171,7 @@ export const connectLive = (options = {}) => {
   }
 
   clearTimeout(retryTimer);
+  asked ||= Date.now();
   const stream = api.stream('/events');
   source = stream;
   connection.value = 'connecting';
@@ -166,12 +183,15 @@ export const connectLive = (options = {}) => {
 };
 
 /**
- * Closes the stream (on sign-out or when the app unmounts).
+ * Closes the stream (on sign-out or when the app unmounts). The next one counts
+ * as the first again.
  *
  * @returns {void}
  */
 export const disconnectLive = () => {
   closeSource();
+  asked = 0;
+  opened = false;
   connection.value = 'connecting';
 };
 
@@ -187,4 +207,17 @@ export const subscribe = (patterns, fn) => {
   subscribers.add(entry);
 
   return () => subscribers.delete(entry);
+};
+
+/**
+ * Calls `fn` whenever the stream opens again, or for the first time but late:
+ * events may have been missed until then, and not every opening replays them.
+ *
+ * @param {() => void} fn - Runs on every opening but a first one in time
+ * @returns {() => boolean} Unsubscribes again
+ */
+export const onReopen = fn => {
+  reopenListeners.add(fn);
+
+  return () => reopenListeners.delete(fn);
 };

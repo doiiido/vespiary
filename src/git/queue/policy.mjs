@@ -41,6 +41,22 @@ export async function policyFor(ctx, p) {
 
   return { ...policy, bases };
 }
+/** Whether approved work joins the queue by itself. Autopilot asks for that
+ * unless its project says no, other reviews only where it is turned on.
+ * @param {Project} p - Git project
+ * @param {{queueReviewedWork:boolean}} policy - Its queue settings
+ * @param {boolean} [autopilot] - Whether autopilot approved the work
+ * @returns {boolean} True if approved work joins without a person.
+ */
+export function joinsByItself(p, policy, autopilot) {
+  const own = /** @type {{queueReviewedWork?:boolean}|undefined} */ (
+    p.providerOverrides.mergeQueue
+  );
+  return (
+    policy.queueReviewedWork ||
+    Boolean(autopilot && own?.queueReviewedWork !== false)
+  );
+}
 /** `key` names the queue of one remote branch, whatever its settings. `terms`
  * stands for the settings that decide what may land, so an approval or a check
  * result can only count under those it was given under. `formerKey` is the

@@ -70,6 +70,9 @@ export const DEFAULT_TAIL_LINES = 200;
 /** Events replayed per page before a stream goes live. */
 export const REPLAY_PAGE = 500;
 
+/** How often a replay looks whether its connection takes more. */
+export const REPLAY_WAIT_MS = 10;
+
 /**
  * How many pages of `REPLAY_PAGE` events `GET /events/recent` reads back for
  * a caller limited to some projects before it answers with fewer.
