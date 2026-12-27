@@ -1,8 +1,7 @@
 import { needsSignIn, SignInButton } from '../../components/account-status.mjs';
-import { ActionMenu } from '../../components/action-menu.mjs';
 import {
   AgentDefault,
-  AgentSettings,
+  providerActions,
 } from '../../components/agent-default.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { CardAction, CardActions } from '../../components/card-actions.mjs';
@@ -18,10 +17,14 @@ import { KEPT_CREDENTIAL, PLATFORMS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
-import { href } from '../../lib/router.mjs';
+import { href, navigate } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { TERMS } from '../../lib/terms.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import {
+  AccountSettingsDialog,
+  AccountToggle,
+} from '../accounts/account-dialogs.mjs';
 import {
   GROUP_TITLES,
   sectionOf,
@@ -40,9 +43,7 @@ import {
  */
 const runTest = async (item, reload) => {
   try {
-    const outcome = await api.post(
-      `/integrations/${encodeURIComponent(item.id)}/test`
-    );
+    const outcome = await testIntegration(item.id);
     toast(`${item.name}: ${outcome.detail}`, outcome.ok ? 'ok' : 'danger');
   } catch (error) {
     toastError(error);
@@ -211,6 +212,7 @@ export const needsReview = item =>
 
 /**
  * @typedef {object} ItemProps
+ * @property {Markup} [check] - Selection control
  * @property {any} item - The integration
  * @property {UsageWindow[]} [windows] - An agent account's usage windows
  * @property {() => void} reload - Reloads the list
@@ -219,42 +221,43 @@ export const needsReview = item =>
  */
 
 /**
- * Optional credential changes and removal, in a menu at the card's gear.
- * @param {Omit<ItemProps,'onPair'|'windows'>} props - Integration and actions
- * @returns {Markup} The gear and its menu
+ * @param {any} item - The account or local runtime
+ * @param {()=>void} reload - Refresh after a change
+ * @param {string|null} denied - Reason to review terms first
+ * @returns {Markup} Distinct controls for provider and account settings
  */
-const Manage = ({ item, onSignIn, reload }) => {
-  const label = `Manage ${item.name}`;
-  const actions = html` <a
-      class="button small ghost"
-      href=${href(sectionPath(sectionOf(item.group)))}
-      ><${Icon} name="link" />Open ${GROUP_TITLES[item.group]}</a
-    >
-    ${
-      item.group !== 'agent' &&
-      item.signIn &&
-      !needsSignIn(item) &&
-      item.status !== 'disabled'
-        ? html`<button
-            type="button"
-            class="small ghost"
-            onClick=${() => onSignIn(item)}
-          >
-            <${Icon} name="login" />Sign in again
-          </button>`
-        : null
-    }
-    <${RemoveAction} item=${item} reload=${reload} />`;
-  return item.group === 'agent' && isAdmin()
-    ? html`<${AgentSettings}
-        label=${label}
-        provider=${item.kind}
-        enabled=${item.removable ? undefined : item.status !== 'disabled'}
+const agentActions = (item, reload, denied) => {
+  const enabled = item.status !== 'disabled';
+  return html`${providerActions({ provider: item.kind, reload, denied, enabled: item.removable ? undefined : enabled })}
+  ${
+    item.removable &&
+    html`<${CardAction}
+        label=${`Account settings for ${item.name}`}
+        icon="settings"
+        denied=${denied}
+        dialog=${(/** @type {()=>void} */ close) => html`<${AccountSettingsDialog} item=${item} close=${close} reload=${reload} />`}
+      />
+      <${AccountToggle}
+        id=${item.ref}
+        label=${item.name}
+        enabled=${enabled}
         reload=${reload}
-        >${actions}<//
-      >`
-    : html`<${ActionMenu} label=${label} icon="settings">${actions}<//>`;
+        denied=${denied}
+      />`
+  }`;
 };
+
+/**
+ * @param {any} item - The integration
+ * @param {()=>void} reload - Refresh after a change
+ * @param {string|null} reason - Reason to review terms first
+ * @param {(item:any)=>void} onSignIn - Reconnect the integration
+ * @returns {Markup} Actions between recovery and testing
+ */
+const managementActions = (item, reload, reason, onSignIn) => html`
+  ${item.group === 'agent' ? isAdmin() && agentActions(item, reload, reason) : item.status !== 'needs_setup' && html`<${CardAction} label=${`Open ${GROUP_TITLES[item.group]}`} icon="link" denied=${reason} onClick=${() => navigate(sectionPath(sectionOf(item.group)))} />`}
+  ${item.group !== 'agent' && item.signIn && !needsSignIn(item) && item.status !== 'disabled' && html`<${CardAction} label=${`Sign in again to ${item.name}`} icon="login" opensDialog denied=${reason} onClick=${() => onSignIn(item)} />`}
+`;
 
 /**
  * One integration as a card: its kind, status, what uses it, and its
@@ -267,6 +270,7 @@ const Manage = ({ item, onSignIn, reload }) => {
  */
 export const IntegrationItem = ({
   item,
+  check,
   windows,
   reload,
   onSignIn,
@@ -285,7 +289,7 @@ export const IntegrationItem = ({
     kind=${item.kind}
     group=${item.group}
     name=${item.name}
-    description=${html`<${InlineCode} text=${describeIntegration(item)} />`}
+    description=${html`${check}<${InlineCode} text=${describeIntegration(item)} />`}
     status=${blocked && item.status !== 'disabled' ? { label: 'Needs terms review', tone: 'warn', icon: 'alert' } : integrationStatus(item.status)}
   >
     ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
@@ -296,6 +300,8 @@ export const IntegrationItem = ({
     ${item.group === 'agent' && html`<${AgentDefault} provider=${item.kind} />`}
     <${TermsStatus} item=${item} reload=${reload} />
     <${CardActions}
+      stacked=${item.group === 'agent'}
+      remove=${item.removable && html`<${ActionButton} class="small icon danger" label=${`Disconnect ${item.name}`} denied=${reason} opensDialog onClick=${() => disconnect(item, reload)}><${Icon} name="trash" /><//>`}
       leading=${html` ${blocked ? null : html`<${NextStep} item=${item} manage=${manage} onPair=${onPair} />`}
       ${
         showLogin
@@ -307,9 +313,9 @@ export const IntegrationItem = ({
           : null
       }`}
     >
-      ${blocked ? html`<${CardAction} label="Manage" icon="settings" denied=${reason} />` : html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload} />`}
+      ${managementActions(item, reload, reason, onSignIn)}
       <${CardAction}
-        label="Test"
+        label=${`Test ${item.name}`}
         icon="check"
         denied=${reason}
         onClick=${() => runTest(item, reload)}
@@ -317,3 +323,8 @@ export const IntegrationItem = ({
     <//>
   <//>`;
 };
+
+/** @param {string} id - Integration
+ * @returns {Promise<any>} Connection result */
+export const testIntegration = id =>
+  api.post(`/integrations/${encodeURIComponent(id)}/test`);

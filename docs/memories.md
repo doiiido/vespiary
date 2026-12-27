@@ -22,9 +22,10 @@ UTF-8 byte limit as jobs. Previewing leaves usage counts and last-used times
 unchanged.
 
 The **match score** estimates relevance on a scale from 0 to 100. It cannot
-predict what an agent will do. Each matching tag adds five points and each
-matching task word in the title or body adds one. Semantic similarity of at
-least 0.5 adds four times the similarity. The dashboard rounds
+predict what an agent will do. Each matching tag adds five points. Each task
+word of three or more characters that appears in the title or body adds one,
+also inside a longer word. For this, only the first 100 different task words count.
+Semantic similarity of at least 0.5 adds four times the similarity. The dashboard rounds
 `100 × points / (points + 5)` to the nearest integer. A single word hit scores
 17 even when it is the best match. One tag alone scores 50.
 

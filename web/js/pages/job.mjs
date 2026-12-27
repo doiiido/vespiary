@@ -35,7 +35,7 @@ import { readJobReport } from './job/job-report.mjs';
 import { LogView } from './job/log-view.mjs';
 import { PushNotice } from './job/push-notice.mjs';
 import { UsageAndLoad } from './job/usage-and-load.mjs';
-import { MemoryLinks } from './memory.mjs';
+import { MemoryLinks } from './memory/links.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

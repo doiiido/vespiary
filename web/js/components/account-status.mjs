@@ -10,6 +10,7 @@ import { toast } from '../lib/toast.mjs';
 import { useTick } from '../lib/use-poll.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
+import { CardAction } from './card-actions.mjs';
 import { CheckField } from './fields/check-field.mjs';
 import { SelectField } from './fields/select-field.mjs';
 import { Icon } from './icons.mjs';
@@ -205,16 +206,13 @@ export const SignInButton = ({ account, onLogin, again = false }) => {
 /**
  * Check a credential and refresh its status.
  *
- * @param {{ account: any, reload: () => void }} props - Account and reload callback
+ * @param {{ account: any, reload: () => void, icon?:boolean }} props - Account and reload callback
  * @returns {Markup} The button
  */
-export const TestButton = ({ account, reload }) => {
+export const TestButton = ({ account, reload, icon }) => {
   /** Report the provider response before refreshing the list. */
   const test = async () => {
-    const result = await api.post(
-      `/accounts/${encodeURIComponent(account.id)}/test`,
-      {}
-    );
+    const result = await testCredential(account.id);
     toast(
       result.detail ??
         (result.ok ? 'The credential works.' : 'The test failed.'),
@@ -222,6 +220,13 @@ export const TestButton = ({ account, reload }) => {
     );
     reload();
   };
+  if (icon) {
+    return html`<${CardAction}
+      label=${`Test ${account.label}`}
+      icon="check"
+      onClick=${test}
+    />`;
+  }
   return html`<${ActionButton}
     class="small"
     onClick=${test}
@@ -326,3 +331,8 @@ export function RepeatAccount({ job, choice }) {
     }}
   />`;
 }
+
+/** @param {string} id - Account
+ * @returns {Promise<any>} Provider response */
+export const testCredential = id =>
+  api.post(`/accounts/${encodeURIComponent(id)}/test`, {});

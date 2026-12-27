@@ -23,6 +23,29 @@ All notable changes to Vespiary are listed here.
   and review continuations from the commit they share with the target.
   Queued and running jobs no longer show an earlier stale-base error. Update the primary
   and each executor in either order. Both need the update for rebase queues.
+- Choose **Select** to reveal dashboard checkboxes, select ranges with Shift-click and use
+  **Actions** for bulk changes. Escape clears the selection. Alerts, notifications, review
+  loops and live activity now use the queue table layout. See [list actions](docs/dashboard.md#select-items).
+- Tidy merge queue commit and review badges, align row actions, and highlight the landing approval
+  button. Long status reasons open in selectable tooltips, with next steps on the row.
+- Frame review-round charts and show elapsed time and the start time on Running badges.
+  The running dot pulses when reduced motion is off.
+- The merge queue now shows the resolution status, highlights lines from each side of a
+  conflict and displays the resulting changes with the job page’s diff viewer.
+- Edit arguments and environment variables in compact rows in the dashboard. Paste several
+  `KEY=value` lines at once and fix invalid or duplicate names before saving. Long names
+  no longer push the remove button off screen. No configuration changes are needed.
+- Agent cards now show separate icons for account settings, provider settings, models and
+  account actions. The gear edits the account label and weight. **Models** sets or clears
+  the default for all accounts of that provider. Removal stays separate.
+- Open **Memory by job** in a scrollable dialog on the Overview. The Capacity card keeps its
+  height as the job list grows, and the memory legend scrolls within the card.
+- Long or numerous decision choices open in a menu with full labels, leaving room for the approval title.
+- Owners can send approval references, progress, alerts and daily brief summaries to a channel’s
+  group from Integrations, the CLI or `groupMessages` in config. Everyone in the group sees them.
+  Delivery stays private by default and approval permissions are unchanged. If the group refuses
+  a post, such as after the bot was removed, the notice goes out privately. In a cluster, update
+  the leader first and all other nodes before saving the new field.
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for

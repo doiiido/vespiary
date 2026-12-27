@@ -82,6 +82,19 @@ It is one more chat channel, **Dashboard chat** under Integrations → Chat
 ([messaging.md](messaging.md#the-dashboards-own-chat)). It shows for people who may `ask` or
 `request`, while the chat is on, and only on the cluster leader's dashboard.
 
+### Arguments and environment variables
+
+In provider settings and local MCP server declarations, enter one argument per row and press
+**Enter** to add it. For example, put `--profile` in one row and `Demo project` in the next.
+Spaces stay in the same argument. Quotes in a row become part of the argument. For checks and
+hooks, **Edit arguments** opens the same rows below the command line.
+
+Enter a variable name, press **Enter** to move to its value, then press **Enter** again to add
+the variable. **Shift+Enter** inserts a newline in a value. To add several variables, paste
+lines such as `MODE=dev` and `LANG=en_US.UTF-8` into the empty name field. Correct any highlighted
+names before saving. Keep provider credentials in accounts. MCP servers use uppercase variable
+names and `secret:<id>` references.
+
 ## What each person sees
 
 What the dashboard lets you do follows your roles on the People page, as in chat
@@ -126,8 +139,52 @@ eyebrows, using the `.eyebrow` and `.setup-eyebrow` styles.
 Use numbered pages for records you compare or return to, including Queue history, the merge
 queue, open and closed requests, tokens, people, accounts, runner pools, passkeys, sessions and
 model catalogue results. Choose 10, 25, 50 or 100 rows per page. The address remembers the page
-and size, so links and Back work. In Queue history, the header checkbox selects the current page.
-**Select all** includes every matching job across pages. Changing the filters clears the selection.
+and size, so links and Back work. Alerts, notifications, review loops and live activity use the
+same table layout as the queue. Open a grouped alert to see its occurrences and details.
+
+### Select items
+
+Choose **Select** above a list to show checkboxes. Shift-click another checkbox to extend a
+range on the current page. Use the header checkbox or **Select page** for the page and
+**Select all matching** for the filtered result across pages. On a narrow screen, look under
+**Actions** after selecting a row. The count on a command shows how many items it can act on.
+
+Choose the main button for the first available command or open **Actions** for all commands.
+Use the arrow keys to move through the menu and Escape to close it. Escape again or the ×
+beside the count leaves selection mode. Completing a command also clears the selection.
+When a list runs individual requests in order, a failure stops the batch. Check the error
+and the number completed before retrying. Completed changes remain in effect.
+
+| List                                    | Selection actions                                                                 |
+| --------------------------------------- | --------------------------------------------------------------------------------- |
+| Active jobs and history                 | Park, change priority, cancel, re-run, export and delete where eligible           |
+| Merge queue                             | Raise or lower priority, retry, queue a fix and remove                            |
+| Memory records                          | Pin, unpin, archive, restore, export and delete                                   |
+| Follow-ups                              | Fix with an agent, export as an issue and dismiss                                 |
+| Alerts                                  | Dismiss for everyone or export                                                    |
+| Review loops                            | Dismiss                                                                           |
+| Notifications                           | Mark read or unread, snooze or dismiss                                            |
+| Pending approvals                       | Approve, reject, withdraw, choose an option, decide review loops or export        |
+| Accounts                                | Test, enable or disable                                                           |
+| Git accounts, profiles and mappings     | Test connections, verify grants or return mappings to defaults                    |
+| File remotes, projects and integrations | Test connections or pull file projects                                            |
+| Nodes, runner pools and slots           | Drain or resume nodes, start, drain, restart or stop pools, drain or enable slots |
+
+Available commands depend on permissions and current item state. Selection keeps the existing
+passkey prompts, deletion checks and confirmations for live work. Returning mappings to
+defaults also asks first. Review Memory suggestions, accept terms, change credentials and edit
+configuration individually.
+
+The **Mark all read** shortcut applies to the whole inbox. To limit a change to the current
+filters, use **Select** instead. Queue-wide commands also keep their own scope.
+
+Read-only activity, logs, audit records, transcripts and decision history have no selection
+commands. Open details, copy a value, move an entry in an ordered queue or follow a link
+one row at a time. People, tokens, sessions and passkeys keep individual access changes and
+revocations. Pushes, merge approvals and reconciliation still require checking the specific
+job or revision. Ending a live slot's work directly stays on that slot.
+
+### Loading and navigation
 
 Chronological streams load ahead as you scroll, with skeleton rows while you wait. This includes
 logs, audit, job events and transcripts, approval history and request replies.
@@ -183,6 +240,13 @@ dot in the same colors.
 The Active tab lists running, queued and parked jobs. History lists finished jobs.
 Both tabs search titles, prompts, job ids and branches. The address keeps the filters and search.
 Clear the search before clearing the queue, since that action affects all waiting jobs in scope.
+
+Hover, focus or tap a **Running** badge to see when the job started and how long it has been
+running. The dot stays still when your system asks for reduced motion.
+
+In the merge queue, use the copy icon to copy the full commit hash. Long status reasons fit on
+one line. Hover, focus or tap the summary to read and select the full text. Use **Approve Land**
+when a row is waiting for your approval.
 
 When waiting jobs cannot start, a notice on Overview and Queue says why. For a job that waits for
 one node it names both, with the step that helps: **Run on another node** when one could take it
@@ -268,6 +332,9 @@ adds, changes, deletes and leaves out, and **View changes** opens its files and 
 closes the one before, and only the open one shows its main answer in colour. A request that its
 requester gave a kind but no title quotes the first line of its summary, marked as the requester's
 words.
+
+Short decision choices appear as buttons. **Options** opens a menu with the full labels
+when the choices are long or numerous.
 
 History loads 50 decisions at a time as you scroll. The decision filter and text search stay
 in the address and cover the whole history, including the displayed name of the approval kind.
@@ -406,8 +473,9 @@ Agent programs and models have one card each, with the nodes that have them. Kin
 connection are listed under **Not connected yet**. Choose **Connect** there to browse Marketplace
 for that kind. When no installations match your filters, **Reset filters** restores the full
 inventory.
-Choose **Installation** for shared connections and pins. The gear on a card opens a menu
-that leads to the kind's section and disconnects the integration.
+Choose **Installation** for shared connections and pins. Use the icons on a connection card to
+test it, sign in again or disconnect. When space is tight, **More** shows the remaining actions.
+The trash button stays separate.
 
 On **Agents** and **Installed**, choose **Sign in** or **Sign in again** beside the agent
 account. Review the current terms first if prompted. A **Connected** account may have passed
@@ -456,15 +524,19 @@ The **Installed** section shows each integration as a box: its kind's icon, its 
 kind, then its credential or host, with any command in it as code), its status, what uses it, and an
 agent account's usage windows. Each group lists its boxes by name, so a box never moves when its
 status changes, and on a wider screen every box of a group is as tall as the tallest, its buttons
-lined up. Use Marketplace to add a connection. Open the gear on an agent card or in the **Agents** table
-to change the default model and effort. For Ollama and MLX the gear also offers **Enable** or
-**Disable**. Turning a runtime off keeps its model and server settings.
+lined up. Use Marketplace to add a connection.
+
+On an agent card or in the **Agents** table, the gear opens **Account settings** for that
+account's label and weight. **Enable** or **Disable** changes only that account. The wrench opens
+**Provider settings** for all accounts of that provider. **Models** (sparkles) sets or clears
+their shared default model and effort. Ollama and MLX have no account settings. Turning a
+runtime off keeps its model and server settings.
 
 The status is **Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or
 **Disabled** (`ok`, `failing`, `needs_pairing`, `needs_setup`, `untested` and `disabled` in the API
 and `integrations ls`), each with an icon of its own. The buttons are **Test**, **Sign in** (an
 agent's login, or a git account's device code, by gh or glab or with its host and client id
-filled in) and the gear's menu with **Disconnect**.
+filled in) and **Disconnect** for removable integrations.
 
 Needs pairing and needs setup are steps left to do, not errors. A WhatsApp channel with no phone
 linked yet has **Pair**, which shows its QR code in a dialog right there; the others have **Set

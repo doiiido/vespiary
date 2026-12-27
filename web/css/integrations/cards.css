@@ -20,6 +20,11 @@
   grid-row: span 2;
   grid-template-rows: subgrid;
 }
+/* The selection bar shares the boxes' row, and the boxes take what it leaves,
+   so they stay as tall as their neighbors'. */
+.integration-groups .integration-grid {
+  flex: 1;
+}
 .integration-groups
   > .integration-group:has(.integration-card + .integration-card) {
   grid-column: 1 / -1;

@@ -8,7 +8,8 @@ import {
   INTEGRATION_STATUSES,
 } from '../../lib/integration-kinds.mjs';
 import { IntegrationItem } from '../../pages/integrations/card.mjs';
-import { AgentDefault, AgentSettings } from '../agent-default.mjs';
+import { IntegrationsList } from '../../pages/integrations/overview.mjs';
+import { AgentDefault, AgentModels } from '../agent-default.mjs';
 import { CardAction, CardActions } from '../card-actions.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
@@ -34,14 +35,13 @@ const Body = ({ step }) =>
       `}
     >
       <${CardAction} label="Test" icon="check" onClick=${fn()} />
-      <${CardAction} label="Manage" icon="settings" onClick=${fn()} />
     <//>`;
 
 /** @type {Meta<typeof IntegrationCard>} */
 export default {
   title: 'Layout/IntegrationCard',
   component: IntegrationCard,
-  subcomponents: { AgentDefault, AgentSettings, EmptyIntegrationCard },
+  subcomponents: { AgentDefault, AgentModels, EmptyIntegrationCard },
   args: {
     kind: 'github',
     group: 'git',
@@ -59,34 +59,31 @@ export default {
 /** @type {StoryObj<typeof IntegrationCard>} */
 export const Connected = {
   render: () => agent('ok'),
+  beforeEach: () => defaultFixture(),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.queryByText('Sign in')).toBeNull();
-    await expect(
-      canvas.queryByRole('button', { name: 'Disconnect' })
-    ).toBeNull();
+    await expect(canvas.queryByText('Open Agents')).toBeNull();
     const renew = canvas.getByRole('button', { name: 'Sign in again' });
     await expect(renew).not.toHaveClass('primary');
     await userEvent.click(renew);
     await expect(onSignIn).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Work' })
     );
-    const manage = canvas.getByRole('button', { name: 'Manage Work' });
-    for (const name of ['Test']) {
+    const remove = canvas.getByRole('button', { name: 'Disconnect Work' });
+    await expect(remove.closest('.card-action-remove')).toBeTruthy();
+    for (const name of [
+      'Models for OpenAI Codex',
+      'Account settings for Work',
+      'Provider settings for all OpenAI Codex accounts',
+      'Disable Work',
+      'Test Work',
+    ]) {
       await expect(canvas.getByRole('button', { name }).offsetTop).toBe(
-        manage.offsetTop
+        remove.offsetTop
       );
     }
-    await userEvent.click(manage);
-    const menu = canvas.getByRole('dialog', { name: 'Manage Work' });
-    await expect(within(menu).getByText('Open Agents')).toBeVisible();
-    await expect(within(menu).queryByText('Sign in again')).toBeNull();
-    await userEvent.keyboard('{Escape}');
-    await expect(canvas.queryByRole('dialog')).toBeNull();
-    await expect(manage).toHaveFocus();
-
-    await userEvent.click(manage);
-    await userEvent.click(canvas.getByText('Disconnect'));
+    await userEvent.click(remove);
     const dialog = await canvas.findByRole('alertdialog', {
       name: 'Disconnect Work?',
     });
@@ -102,12 +99,13 @@ const connect = fn();
 /**
  * Render the live actions in the integrations grid.
  * @param {string} status - Account status
+ * @param {boolean} [accepted] - Whether terms have been accepted
  * @returns {VNode} The integration card
  */
-const agent = status =>
+const agent = (status, accepted = true) =>
   html`<div class="integration-grid">
     <${IntegrationItem}
-      item=${{ name: 'Work', kind: 'codex', group: 'agent', status, signIn: true, removable: true, lastErrorClass: status === 'failing' ? 'auth' : null, detail: 'Codex CLI login', acceptance: { person: 'Owner', at: 1 } }}
+      item=${{ name: 'Work', ref: 'ac_1', id: 'agent:ac_1', kind: 'codex', group: 'agent', status, signIn: true, removable: true, lastErrorClass: status === 'failing' ? 'auth' : null, detail: 'Codex CLI login', acceptance: accepted ? { person: 'Owner', at: 1 } : null }}
       onSignIn=${onSignIn}
       onPair=${fn()}
       reload=${fn()}
@@ -118,6 +116,7 @@ const agent = status =>
 /** @type {StoryObj<typeof IntegrationCard>} */
 export const Failing = {
   render: () => agent('failing'),
+  beforeEach: () => defaultFixture(),
   play: async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByRole('button', { name: 'Sign in' })
@@ -128,6 +127,7 @@ export const Failing = {
 /** @type {StoryObj<typeof IntegrationCard>} */
 export const NeedsLogin = {
   render: () => agent('untested'),
+  beforeEach: () => defaultFixture(),
   play: Failing.play,
 };
 
@@ -159,7 +159,7 @@ export const NeedsPairing = {
 };
 
 /**
- * An SFTP remote whose host key is not pinned yet: Set up before Manage,
+ * An SFTP remote whose host key is not pinned yet: Set up before Test,
  * and the command in its detail as code, not backticks.
  *
  * @type {StoryObj<typeof IntegrationCard>}
@@ -440,11 +440,16 @@ export const ProviderDefault = {
     const original = await canvas.findByText('Default model · GPT-5.5');
     await expect(original).toBeVisible();
     await expect(canvas.getByText('Default effort · High')).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'Manage Work' }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Models for OpenAI Codex' })
+    );
     const dialog = await canvas.findByRole('dialog', {
-      name: 'Manage Work',
+      name: 'Models for OpenAI Codex',
     });
     const editor = within(dialog);
+    await expect(
+      editor.getByText('Changes apply to all OpenAI Codex accounts.')
+    ).toBeVisible();
     const model = await editor.findByRole('button', {
       name: 'Provider default (GPT-5.5)',
     });
@@ -469,7 +474,7 @@ export const ProviderDefault = {
       { headers: { 'if-match': '"1"' } }
     );
     await userEvent.click(
-      editor.getByRole('button', { name: 'Let OpenAI Codex choose' })
+      editor.getByRole('button', { name: 'Clear provider default' })
     );
     const cleared = await canvas.findByText(
       'Default model · OpenAI Codex chooses'
@@ -492,7 +497,7 @@ export const AutomaticDefault = {
     );
     await expect(automatic).toBeVisible();
     await expect(
-      canvas.queryByRole('button', { name: 'Change OpenAI Codex default' })
+      canvas.queryByRole('button', { name: 'Models for OpenAI Codex' })
     ).toBeNull();
   },
 };
@@ -583,14 +588,154 @@ export const LocalDefault = {
       canvas.getByRole('option', { name: 'qwen3:8b' })
     ).toBeEnabled();
     await userEvent.keyboard('{Escape}{Escape}');
+    await expect(
+      canvas.queryByRole('button', { name: /Account settings|Disconnect/ })
+    ).toBeNull();
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Manage Ollama' })
+      canvas.getByRole('button', { name: 'Enable Ollama (local)' })
     );
-    await userEvent.click(canvas.getByRole('button', { name: 'Enable' }));
     await expect(api.patch).toHaveBeenCalledWith(
       '/settings/providers',
       { ollama: { enabled: true } },
       { headers: { 'if-match': '"3"' } }
     );
   },
+};
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const ReviewTerms = {
+  render: () => agent('ok', false),
+  beforeEach: () => defaultFixture(),
+  play: async ({ canvas }) => {
+    for (const name of [
+      'Account settings for Work',
+      'Disable Work',
+      'Disconnect Work',
+      'Test Work',
+      'Models for OpenAI Codex',
+      'Provider settings for all OpenAI Codex accounts',
+    ]) {
+      const button = canvas.getByRole('button', { name });
+      await expect(button).toHaveAttribute('aria-disabled', 'true');
+    }
+    await userEvent.hover(canvas.getByRole('button', { name: 'Disable Work' }));
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent(/Review the current terms/);
+  },
+};
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const DisabledAccount = {
+  render: () => agent('disabled'),
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/accounts/ac_1'
+        ? { id: 'ac_1', label: 'Work', weight: 3 }
+        : { models: [] }
+    );
+    const patch = spyOn(api, 'patch').mockResolvedValue({
+      label: 'Team',
+      weight: 3,
+    });
+    return () => {
+      get.mockRestore();
+      patch.mockRestore();
+    };
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('button', { name: 'Sign in again' })
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Enable Work' }));
+    await expect(api.patch).toHaveBeenCalledWith('/accounts/ac_1', {
+      enabled: true,
+    });
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Account settings for Work' })
+    );
+    const field = await canvas.findByRole('textbox', { name: 'Label' });
+    await expect(field).toHaveValue('Work');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Team');
+    await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
+    await expect(api.patch).toHaveBeenCalledWith('/accounts/ac_1', {
+      label: 'Team',
+      weight: 3,
+    });
+  },
+};
+
+const CONNECTIONS = [
+  ['git', 'github', 'acme'],
+  ['git', 'gitlab', 'mirror'],
+  ['file', 'sftp', 'deploy'],
+  ['chat', 'telegram', 'team'],
+].map(([group, kind, name]) => ({
+  group,
+  kind,
+  name,
+  ref: name,
+  id: `${group}:${name}`,
+  status: 'ok',
+  usedBy: 0,
+  acceptance: { person: 'cli', at: 1 },
+}));
+
+/**
+ * A kind's Select button is on top where it shows, and its open selection bar
+ * sits above the kind's boxes. Kinds side by side keep their boxes level.
+ *
+ * @type {StoryObj<typeof IntegrationCard>}
+ */
+export const Selecting = {
+  globals: { viewport: { value: 'large' } },
+  render: () =>
+    html`<${IntegrationsList}
+      groups=${['git', 'file', 'chat']}
+      items=${CONNECTIONS}
+      list=${{ loading: false, reload: fn() }}
+      onConnect=${fn()}
+    />`,
+  play: async ({ canvas, canvasElement }) => {
+    const buttons = canvas.getAllByRole('button', { name: 'Select' });
+    await expect(buttons).toHaveLength(3);
+    for (const button of buttons) {
+      button.scrollIntoView({ block: 'center' });
+      const box = button.getBoundingClientRect();
+      const hit = canvasElement.ownerDocument.elementFromPoint(
+        box.left + box.width / 2,
+        box.top + box.height / 2
+      );
+      await expect(hit).toBe(button);
+    }
+
+    const cards = [...canvasElement.querySelectorAll('.integration-card')];
+    const [files, chat] = cards.slice(2).map(e => e.getBoundingClientRect());
+    if (chat.left > files.left) {
+      await expect(chat.top).toBe(files.top);
+      await expect(chat.height).toBe(files.height);
+    }
+
+    for (const button of buttons.slice(0, 2)) {
+      const group = /** @type {Element} */ (
+        button.closest('.integration-group')
+      );
+      await userEvent.click(button);
+      const bar = within(/** @type {HTMLElement} */ (group))
+        .getByRole('group', { name: 'Bulk actions' })
+        .getBoundingClientRect();
+      await expect(bar.height).toBeLessThan(120);
+      for (const card of group.querySelectorAll('.integration-card')) {
+        await expect(card.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+          bar.bottom
+        );
+      }
+    }
+  },
+};
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const NarrowSelecting = {
+  ...Selecting,
+  globals: { viewport: { value: 'compact' } },
 };

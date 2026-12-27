@@ -17,7 +17,7 @@ import { Empty } from '../components/ui/empty.mjs';
 import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
-import { batchOptions } from '../lib/bulk.mjs';
+import { batchOptions, runBatch } from '../lib/bulk.mjs';
 import { html } from '../lib/html.mjs';
 import {
   activeFilters,
@@ -31,7 +31,7 @@ import {
   statuses,
   writableScope,
 } from '../lib/memory-filters.mjs';
-import { location, href } from '../lib/router.mjs';
+import { location } from '../lib/router.mjs';
 import { refreshStatus } from '../lib/status.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { confirmChange, Editor, ProjectPicker } from './memory/dialogs.mjs';
@@ -359,16 +359,21 @@ const Results = ({ page }) => {
     personal=${personal}
     edit=${setEditing}
     history=${page.setHistory}
-    remove=${async (/** @type {any[]} */ items) => {
+    applyBatch=${async (
+      /** @type {any[]} */ items,
+      /** @type {string} */ action
+    ) => {
       try {
         const options = batchOptions(items.length);
-        for (const item of items) {
-          await api.post(
+        await runBatch(items, item =>
+          api.post(
             '/memories',
-            { action: 'delete', id: item.id },
+            action === 'delete'
+              ? { action, id: item.id }
+              : memoryCommand(action, item),
             options
-          );
-        }
+          )
+        );
       } finally {
         await page.refresh();
       }
@@ -426,26 +431,4 @@ export const MemoryPage = () => {
         : null
     }
     ${page.history ? html`<${MemoryHistory} item=${page.history} close=${() => page.setHistory(null)} done=${page.refresh} />` : null}`;
-};
-
-/** Show only references visible to this viewer.
- * @param {{job:any}} props - Current job
- * @returns {Markup} Links to the memory context attached to the job
- */
-export const MemoryLinks = ({ job }) => {
-  const list = useResource(
-    signal =>
-      api.post(
-        '/memories',
-        { action: 'list', jobId: job.id, limit: 100 },
-        { signal }
-      ),
-    [job.id, job.state]
-  );
-  return list.data?.items.length
-    ? html`<div class="actions control-row">
-        Context
-        ${list.data.items.map((/** @type {any} */ m) => html`<a href=${href(`/memory?${new URLSearchParams({ scope: m.scope, status: m.status, id: m.id, project: m.projectId ?? '' })}`)}>${m.title}</a>`)}
-      </div>`
-    : null;
 };
