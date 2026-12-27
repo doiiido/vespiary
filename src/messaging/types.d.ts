@@ -319,8 +319,8 @@ export interface ChannelRuntime {
   id: string;
   config: ChannelConfig;
   platform: Platform | null;
-  /** Marks the last start; a stop clears it, which ends a start under way. */
-  start?: symbol;
+  /** The latest start, over or not, and whether the channel stopped since. */
+  start: { over: Promise<void>; stopped: boolean };
   /** What forces a reconnect when it changes. */
   fingerprint: string;
   status: StatusInfo;

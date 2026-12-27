@@ -591,4 +591,19 @@ describe('telegram platform', () => {
       username: 'alice_ex',
     });
   });
+
+  it('stays stopped when it was stopped while grammY loads', async t => {
+    // Over at once: a bot made anyway would give up without a request.
+    t.mock.method(AbortSignal, 'timeout', () => AbortSignal.abort());
+    const platform = createPlatform(
+      platformOptions(
+        { platform: 'telegram', options: { apiRoot: 'http://127.0.0.1:9' } },
+        { secrets: { botToken: '123:abc' } }
+      )
+    );
+    const started = platform.start();
+    await platform.stop();
+    await started;
+    assert.equal(platform.status().status, 'stopped');
+  });
 });

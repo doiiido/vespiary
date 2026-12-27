@@ -123,6 +123,12 @@ All notable changes to Vespiary are listed here.
 - Fixed settings exports that an import refused because a person's projects were listed by id.
 - A usage reading is saved together with its alert, so a failed alert is raised again, and an
   unchanged reading is not written again.
+- A chat channel whose connection hangs no longer holds up other channels, later changes or a
+  shutdown. A channel you disconnected stays disconnected when its settings change.
+- Telegram and Discord channels stopped while they connect no longer connect again.
+- A channel with an empty `issueBase` option links issues to `instance.issueBase`.
+- Saving a channel in the dashboard sends only the fields you changed, so an old form no longer
+  undoes changes made elsewhere in the meantime.
 
 ## 0.1.0 (2026-12-26)
 

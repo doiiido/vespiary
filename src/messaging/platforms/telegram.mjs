@@ -156,7 +156,13 @@ class TelegramPlatform extends PlatformBase {
     }
 
     if (!library) {
+      this.setStatus('connecting');
       library = await import('grammy');
+
+      // Stopped while grammY loaded.
+      if (this.status().status !== 'connecting') {
+        return;
+      }
     }
 
     this.setStatus('connecting');
@@ -353,8 +359,8 @@ class TelegramPlatform extends PlatformBase {
    * gave no usable answer, or the channel was stopped meanwhile
    */
   async #init(bot) {
-    // grammY retries without end, and the hub restarts one channel at a time:
-    // a wrong address would hold up the others.
+    // grammY retries without end, and only a start that ends shows an error and
+    // is tried again.
     const limit = AbortSignal.timeout(SUBMISSION_TIMEOUT_MS);
 
     try {

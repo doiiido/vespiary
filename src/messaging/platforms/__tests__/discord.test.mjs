@@ -59,7 +59,7 @@ const member = (user, displayName, admin = false) => ({
 });
 
 /**
- * @param {{ loginError?: Error, dmError?: any, membersError?: any, crowd?: number }} [options]
+ * @param {{ gateway?: Promise<void>, loginError?: Error, dmError?: any, membersError?: any, crowd?: number }} [options]
  * @returns
  * {{ lib: { Client: new (...args: never[]) => EventEmitter;
  *   GatewayIntentBits: typeof GatewayIntentBits;
@@ -217,6 +217,7 @@ function fakeDiscord(options = {}) {
      */
     async login(token) {
       this.token = token;
+      await options.gateway;
       if (options.loginError) {
         throw options.loginError;
       }
@@ -305,6 +306,25 @@ describe('discord platform', () => {
     assert.ok(intents.includes(GatewayIntentBits.DirectMessages));
     await platform.stop();
     assert.equal(fake.client().destroyed, true);
+  });
+
+  it('destroys a client stopped during its login only once that is over', async () => {
+    /** @type {PromiseWithResolvers<void>} */
+    const gateway = Promise.withResolvers();
+    const fake = fakeDiscord({ gateway: gateway.promise });
+    const platform = createPlatform(
+      platformOptions({ platform: 'discord' }, { lib: fake.lib })
+    );
+    const started = platform.start();
+    await tick();
+    const stopped = platform.stop();
+    await tick();
+    assert.equal(fake.client().destroyed, false);
+    gateway.resolve();
+    await started;
+    await stopped;
+    assert.equal(fake.client().destroyed, true);
+    assert.equal(platform.status().status, 'stopped');
   });
 
   it('explains a missing Message Content intent and bad tokens', async () => {

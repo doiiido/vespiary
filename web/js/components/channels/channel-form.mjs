@@ -115,18 +115,18 @@ const BEHAVIOURS = [
  * The on/off switches of a channel.
  *
  * @param
- * {{ values: Record<string, boolean>, onChange: (values: Record<string, boolean>) => void }}
- * props - Switch states and change handler
+ * {{ values: Record<string, any>, set: (key: string) => (on: boolean) => void }}
+ * props - Switch states and their change handlers
  * @returns {Markup} The fieldset
  */
-const BehaviourFields = ({ values, onChange }) =>
+const BehaviourFields = ({ values, set }) =>
   html`<${Fieldset} legend="Behaviour">
     ${BEHAVIOURS.map(
       item =>
         html`<${CheckField}
           label=${item.label}
           checked=${values[item.key]}
-          onChange=${(/** @type {boolean} */ on) => onChange({ ...values, [item.key]: on })}
+          onChange=${set(item.key)}
         />`
     )}
   <//>`;
@@ -157,8 +157,8 @@ const GroupFields = ({ values, onChange }) =>
   <//>`;
 
 /**
- * Saves the channel: PATCH for an existing one (secrets only when typed), POST
- * for a new one.
+ * Saves the channel: PATCH for an existing one (only what changed), POST for a
+ * new one.
  *
  * @param
  * {{ channel?: any, platform: string, id: string, existingIds: string[], common: Record<string, unknown>, secrets: Record<string, string> }}
@@ -196,9 +196,9 @@ const saveChannel = async ({
 };
 
 /**
- * What an existing channel does, or the defaults for a new one.
+ * What an existing channel or the form does, or the defaults for a new one.
  *
- * @param {any} channel - The channel to edit, if any
+ * @param {any} channel - The channel to edit, if any, or the form's values
  * @returns
  * {{ enabled: boolean, progress: boolean, commands: boolean, dm: boolean }} The
  * behaviour switches
@@ -209,6 +209,20 @@ const behaviourOf = channel => ({
   commands: channel?.commands ?? true,
   dm: channel?.dm ?? true,
 });
+
+/**
+ * The label, group summaries and switches to send for an existing channel. The others may have
+ * changed since they were loaded, which saving must not undo.
+ *
+ * @param {Record<string, any>} edited - What was edited
+ * @returns {Record<string, unknown>} Their part of the body
+ */
+const changedFields = edited =>
+  Object.fromEntries(
+    ['label', 'groupMessages', ...BEHAVIOURS.map(item => item.key)]
+      .filter(key => Object.hasOwn(edited, key))
+      .map(key => [key, key === 'label' ? edited.label.trim() : edited[key]])
+  );
 
 /**
  * The label of a channel and, for a new one, its id.
@@ -267,7 +281,7 @@ export const ChannelForm = ({
   platform: initialPlatform,
 }) => {
   const edits = useChannelDraft(channel, initialPlatform);
-  const { platform, label, id, secrets, behaviour } = edits.values;
+  const { platform, label, id, secrets } = edits.values;
   const info = PLATFORMS.find(item => item.id === platform);
   const suggestedId = slugify(label) || platform;
   const form = useChannelSubmit(edits, {
@@ -296,10 +310,7 @@ export const ChannelForm = ({
       values=${secrets}
       onChange=${edits.set('secrets')}
     />
-    <${BehaviourFields}
-      values=${behaviour}
-      onChange=${edits.set('behaviour')}
-    />
+    <${BehaviourFields} values=${edits.values} set=${edits.set} />
     <${GroupFields}
       values=${edits.values.groupMessages}
       onChange=${edits.set('groupMessages')}
@@ -324,7 +335,7 @@ function useChannelDraft(channel, initialPlatform) {
     label: channel?.label ?? '',
     id: '',
     secrets: {},
-    behaviour: behaviourOf(channel),
+    ...behaviourOf(channel),
     groupMessages: channel?.groupMessages ?? [],
   };
   return useDraftForm({
@@ -346,17 +357,19 @@ function useChannelSubmit(
   return useSubmit(async () => {
     let channelAfter;
     const saved = await edits.save(
-      async ({ values }) => {
+      async ({ values, patch }) => {
         channelAfter = await saveChannel({
           channel,
           platform: values.platform,
           id: values.id || suggestedId,
           existingIds,
-          common: {
-            label: values.label.trim(),
-            ...values.behaviour,
-            groupMessages: values.groupMessages,
-          },
+          common: channel
+            ? changedFields(patch)
+            : {
+                label: values.label.trim(),
+                ...behaviourOf(values),
+                groupMessages: values.groupMessages,
+              },
           secrets: secretsToSend(info, values.secrets, channel),
         });
         if (!channel) {
@@ -367,7 +380,8 @@ function useChannelSubmit(
             ...values,
             secrets: {},
             label: channelAfter.label,
-            behaviour: behaviourOf(channelAfter),
+            groupMessages: channelAfter.groupMessages ?? [],
+            ...behaviourOf(channelAfter),
           },
         };
       },
