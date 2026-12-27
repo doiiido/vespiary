@@ -1,10 +1,11 @@
 import { PROVIDER_IDS } from '#config/constants.mjs';
+import { notFound } from '#core/errors.mjs';
 import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { ACTIVE_STATES_SQL, LEASE_REQUESTS } from '../../constants.mjs';
 import { toLeasedJob } from '../../job-model.mjs';
 import { getValue, setValue } from '../../kv.mjs';
-import { runsAgents, runsProviderJobs } from '../../nodes.mjs';
+import { lockNodeLeases, runsAgents, runsProviderJobs } from '../../nodes.mjs';
 import { withPreviousReview } from '../../review/context.mjs';
 import { freeNodes } from '../job-node.mjs';
 import { leaseTurns } from '../lease-turns.mjs';
@@ -46,7 +47,7 @@ const replayedLease = async (deps, { nodeId, requestId }) => {
 
 /**
  * What leasing needs of the node's row: whether it drains, its capabilities
- * and its platform. Undefined for a node that never registered.
+ * and its platform. Undefined for a node that never registered or was removed.
  *
  * @param {QueueDeps} deps - The store
  * @param {string} nodeId - The node
@@ -179,14 +180,8 @@ const leaseInTx = async (deps, request) => {
   const { store, tx, clock } = deps;
 
   // READ COMMITTED lets two concurrent leases for one node both pass the
-  // capacity count, and a retry miss the first request's record; sqlite's
-  // BEGIN IMMEDIATE already serializes them.
-  if (store.driver === 'postgres') {
-    await store.get(
-      "SELECT pg_advisory_xact_lock(hashtext('vespiary.lease:' || ?))",
-      [request.nodeId]
-    );
-  }
+  // capacity count, and a retry miss the first request's record.
+  await lockNodeLeases(store, request.nodeId);
 
   const replayed = await replayedLease(deps, request);
 
@@ -197,6 +192,13 @@ const leaseInTx = async (deps, request) => {
 
   await recordOffer(deps, request);
   const node = await nodeRow(deps, request.nodeId);
+
+  // A satellite joins before it asks, so one without a row was removed after
+  // its request was let in, and could neither renew nor settle a job.
+  if (!node && request.noFileProjects) {
+    throw notFound(`node ${request.nodeId} not found`);
+  }
+
   const room = await roomFor(deps, request, node);
   const now = clock.now();
   const claiming = room

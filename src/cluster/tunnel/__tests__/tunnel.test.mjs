@@ -594,6 +594,73 @@ describe('node tunnel', () => {
     );
   });
 
+  it('closes the tunnel of a removed node and opens it no more', async () => {
+    const url = tunnelUrl(primary.url);
+    const created = await nodeToken('removed');
+    await joinAs(created.token, 'n_removed');
+    const headers = {
+      authorization: `Bearer ${created.token}`,
+      'x-vespiary-node': 'n_removed',
+    };
+    const { ws } = /** @type {{ ws: WebSocket }} */ (
+      await rawTunnel(url, headers)
+    );
+    ws.send(
+      JSON.stringify({ type: 'hello', session: 'n_removed', version: VERSION })
+    );
+    await once(ws, 'message');
+
+    const removed = await primary.adminFetch('/api/v1/nodes/n_removed', {
+      method: 'DELETE',
+    });
+    assert.equal(removed.status, 204);
+
+    const code = await closeCode(ws);
+    assert.equal(code, 4001);
+    await waitUntil(
+      async () => {
+        const page = await hub.history({
+          node: 'n_removed',
+          hours: 1,
+          offset: 0,
+          limit: 5,
+        });
+        return page.sessions[0]?.reason === 'drained and removed';
+      },
+      { what: 'the history to say the node was removed' }
+    );
+    const again = await rawTunnel(url, headers);
+    assert.deepEqual(again, { status: 401 });
+  });
+
+  it('closes a refused upgrade though the client keeps its side open', async t => {
+    const { hostname, port } = new URL(primary.url);
+    // The tunnel's path without a token, and a path nothing upgrades.
+    for (const path of [TUNNEL_PATH, '/elsewhere']) {
+      const client = connect({
+        host: hostname,
+        port: Number(port),
+        allowHalfOpen: true,
+      });
+      t.after(() => client.destroy());
+      client.on('error', () => {});
+      client.resume();
+      client.write(
+        `GET ${path} HTTP/1.1\r\nHost: primary\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`
+      );
+      await once(client, 'end');
+
+      // Writing fails once the primary has let the whole connection go.
+      await waitUntil(
+        () => {
+          client.write('x');
+          return client.destroyed;
+        },
+        { what: `the connection to ${path} to end`, timeoutMs: 2000 }
+      );
+    }
+  });
+
   it('resends a call when the tunnel comes back and falls back to HTTPS while it is down', async t => {
     const created = await nodeToken('resume');
     await joinAs(created.token, 'n_resume');

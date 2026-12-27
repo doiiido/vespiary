@@ -124,6 +124,12 @@ queueSuite(
     });
     it('uses satellite account eligibility with primary policy', async () => {
       const { queue, settings, accounts } = t.services;
+      await t.services.nodes.register({
+        id: 'n1',
+        name: 'n1',
+        role: 'satellite',
+        version: '1',
+      });
       await settings.update('swarm', { fallbacks: ['claude', 'grok'] });
       const account = await reviewedAccount(t.services, {
         provider: 'claude',

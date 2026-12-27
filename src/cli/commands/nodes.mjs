@@ -332,7 +332,9 @@ export const registerNodeCommands = (io, program) => {
     .description('forget a node');
 
   bind(io, clientOptions(rm, { yes: true }), async (ctx, id) => {
-    await ctx.confirm(`Remove node ${id} from the registry?`);
+    await ctx.confirm(
+      `Remove node ${id}? A satellite's token ends with it, so it needs a new one to join again.`
+    );
 
     const client = await ctx.client();
 

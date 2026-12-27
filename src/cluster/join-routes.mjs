@@ -121,9 +121,9 @@ const assertJoinable = async (ctx, { nodeId, tokenId, bound }) => {
  * The platform a satellite joins as. The primary leases by it (a Mac gets
  * local-model jobs only), and a job on a Mac runs as the daemon's user and can
  * read the node token, so the token's later word cannot change it: the first
- * platform a token joins with stays the token's, even after `nodes rm`, and a
- * token without one yet takes its node's. A join that reports another
- * platform is refused and audited; one that reports none gets the token's.
+ * platform a token joins with stays the token's, and a token without one yet
+ * takes its node's. A join that reports another platform is refused and
+ * audited; one that reports none gets the token's.
  *
  * @param {ModuleContext} ctx - The module context
  * @param {{ auth: Auth, body: { nodeId: string, platform?: string | null } }}
@@ -149,7 +149,7 @@ const joinPlatform = async (ctx, { auth, body }) => {
   const reported = body.platform ?? null;
 
   if (known && reported && known !== reported) {
-    const reason = `node ${body.nodeId} joined as ${known}, not ${reported}: to move it to another platform, revoke its node token, remove it (vespiary nodes rm ${body.nodeId}) and join with a new token`;
+    const reason = `node ${body.nodeId} joined as ${known}, not ${reported}: to move it to another platform, remove it (vespiary nodes rm ${body.nodeId}) and join with a new token`;
 
     await services.audit.record({
       actor: auth.actor,
@@ -194,18 +194,21 @@ const joinCluster = async (ctx, request) => {
     await services.kv.set(TOKEN_BINDINGS, tokenId, body.nodeId);
   }
 
-  const node = await services.nodes.register({
-    id: body.nodeId,
-    name: body.name,
-    nameFromHost: body.nameFromHost,
-    address: body.address ?? request.ip ?? null,
-    role: 'satellite',
-    labels: body.labels,
-    capacity: body.capacity,
-    version: body.version,
-    platform,
-    capabilities: body.capabilities ?? null,
-  });
+  const node = await services.nodes.register(
+    {
+      id: body.nodeId,
+      name: body.name,
+      nameFromHost: body.nameFromHost,
+      address: body.address ?? request.ip ?? null,
+      role: 'satellite',
+      labels: body.labels,
+      capacity: body.capacity,
+      version: body.version,
+      platform,
+      capabilities: body.capabilities ?? null,
+    },
+    { tokenId }
+  );
 
   await audit(services, request, {
     action: 'cluster.join',

@@ -1,5 +1,5 @@
 import { MINUTE_MS } from '#core/constants.mjs';
-import { hasErrorCode } from '#core/errors.mjs';
+import { hasErrorCode, isTokenRefusal } from '#core/errors.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
 import { isProcessAlive } from '#core/proc.mjs';
 
@@ -235,7 +235,18 @@ export const monitor = async runtime => {
 };
 
 /**
- * Renews one job's lease. A lease that went elsewhere stops the job.
+ * Whether a renewal failed because the lease is gone for good: it went
+ * elsewhere, or the primary refused the node token, as it does once the node
+ * is removed. After any other failure the fence decides.
+ *
+ * @param {unknown} error - What the renewal threw
+ * @returns {boolean} True when no later renewal can succeed
+ */
+const isLeaseLost = error =>
+  hasErrorCode(error, 'E_CONFLICT') || isTokenRefusal(error);
+
+/**
+ * Renews one job's lease. A lost lease stops the job.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -251,8 +262,11 @@ const renew = async (runtime, item) => {
       return;
     }
 
-    if (hasErrorCode(error, 'E_CONFLICT')) {
-      runtime.log.warn({ jobId: item.id }, 'lease lost: stopping the job');
+    if (isLeaseLost(error)) {
+      runtime.log.warn(
+        { jobId: item.id, err: error },
+        'lease lost: stopping the job'
+      );
       stopJob(
         runtime,
         item,
@@ -265,8 +279,8 @@ const renew = async (runtime, item) => {
 };
 
 /**
- * Renews the lease of a job waiting for its previous attempt to stop. A lease
- * that went elsewhere is dropped.
+ * Renews the lease of a job waiting for its previous attempt to stop. A job
+ * whose lease is lost is dropped.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {ExecJob} job - The waiting job
@@ -276,7 +290,7 @@ const renewDeferred = async (runtime, job) => {
   try {
     await runtime.queue.heartbeat(job.id, job.leaseToken);
   } catch (error) {
-    if (hasErrorCode(error, 'E_CONFLICT')) {
+    if (isLeaseLost(error)) {
       runtime.deferred.delete(job.id);
     } else {
       runtime.log.warn({ jobId: job.id, err: error }, 'heartbeat failed');

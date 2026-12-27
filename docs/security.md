@@ -1089,8 +1089,7 @@ anywhere, as the daemon's user ([cluster.md](cluster.md#capabilities)). Such a j
 node's identity: it can read the node token, and with it lease any job the primary lets that node
 run and ask for those jobs' git grants. The primary holds a Mac to `ollama` and `mlx` jobs by the
 platform its token's first join reported, which comes before any job runs there, never by what the
-node asks for later, and refuses a join through that token that reports another platform, even after
-`nodes rm`. So a prompt-injected local-model job reaches other local-model jobs, their projects and
+node asks for later, and refuses a join through that token that reports another platform. So a prompt-injected local-model job reaches other local-model jobs, their projects and
 their git credentials, but never another provider's job, such as Claude's or Codex's. On a Mac that
 runs as a standalone node or a member (a primary is one of them), the job can also read `master.key`
 and the store, which is the whole instance. Turn `agents` on only on a Mac that holds nothing else

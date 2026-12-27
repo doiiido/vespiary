@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { isTokenRefusal } from '#core/errors.mjs';
 import { isProcessAlive, nodeStartedAt } from '#core/proc.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
@@ -313,14 +314,26 @@ const stopOrphans = async (runtime, held) => {
 
 /**
  * After a restart: picks up the jobs this node held, and stops what is left of
- * the ones it no longer holds.
+ * the ones it no longer holds. That is all of them once the primary refuses
+ * the node token, as it does after the node was removed: no lease can be
+ * renewed or settled with it.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {Promise<void>}
  */
 export const reattach = async runtime => {
   /** @type {ExecJob[]} */
-  const jobs = await runtime.queue.leasedBy(runtime.ctx.nodeId);
+  let jobs;
+  try {
+    jobs = await runtime.queue.leasedBy(runtime.ctx.nodeId);
+  } catch (error) {
+    if (isTokenRefusal(error)) {
+      await stopOrphans(runtime, new Set());
+    }
+
+    throw error;
+  }
+
   const fresh = jobs.filter(
     job => !runtime.tracked.has(job.id) && !runtime.deferred.has(job.id)
   );

@@ -74,6 +74,16 @@ All notable changes to Vespiary are listed here.
 - Owners can sign in to agent accounts directly on both **Agents** and **Installed**, even
   after a previous successful check or a network error. The dashboard identifies the node
   handling sign-in and explains how to sign in elsewhere. Update the dashboard node first.
+- Removing a satellite (`vespiary nodes rm`, or the dashboard) now revokes its node tokens. To bring
+  it back, join it with a new token. Update the primary for this. Satellites removed before the
+  update keep their tokens: revoke those under Security. An older satellite that restarts after it
+  was removed leaves agents it had running: stop them, or update it before you remove it.
+- A satellite whose node token the primary refuses stops its jobs, leases nothing and says why in
+  `vespiary doctor`. A primary it cannot reach is still retried as before. Update the satellites.
+- A node can no longer lease a job while it is being removed, and a join under way can't bring a
+  removed node back.
+- A refused tunnel connection is now closed even when the client keeps its side open. Update the
+  primary.
 
 ## 0.1.0 (2026-12-26)
 

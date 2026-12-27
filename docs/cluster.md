@@ -109,9 +109,10 @@ vespiary nodes undrain <node-id>
 vespiary nodes rm <node-id>          # forget a node that is gone for good
 ```
 
-`nodes rm` refuses while the node still holds jobs. To retire a satellite, revoke its token first
-(`vespiary tokens ls`, then `vespiary tokens revoke <id>`) and then remove the node. While its token
-is valid, a running satellite is back within seconds as a new node, without its drain.
+`nodes rm` refuses while the node still holds jobs, so drain it first. Removing a satellite also
+ends its node token: it cannot join, lease jobs or open its tunnel again until you give it a new
+token with `vespiary nodes add`. The machine keeps its provider sign-ins, its configuration with the
+old token and its data. Delete what you no longer need, and stop Vespiary there.
 
 ### Housekeeping
 
@@ -148,10 +149,9 @@ for its Apple-silicon GPU, and its executor starts jobs detached as the daemon's
 [agent user](security.md#agent-user), systemd unit or cgroup accounting
 ([local models](providers.md#local-models-ollama-and-mlx)). The primary holds a Mac to them by the
 platform its node token first joined with, never by what the node asks for later: a job there can
-read that token. A later join through the token that reports another platform is refused, even after
-`nodes rm`, and recorded in the audit log as `cluster.join.refused`. To move a node to another
-platform, revoke its token, remove the node with `vespiary nodes rm`, and join it with a new `node`
-token.
+read that token. A later join through the token that reports another platform is refused and
+recorded in the audit log as `cluster.join.refused`. To move a node to another platform, remove it
+with `vespiary nodes rm`, which ends its token, and join it with a new `node` token.
 
 A node starts with `cluster.capabilities` from its config, or, when that is unset, `agents` on
 Linux and nothing on a Mac, and the store keeps the set from then on. Admins change it from any

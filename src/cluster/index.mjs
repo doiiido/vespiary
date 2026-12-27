@@ -71,6 +71,7 @@ const mountTunnelHub = async (app, ctx, timings) => {
     socket.on('error', () => socket.destroy());
 
     if (req.url?.split('?', 1)[0] !== hub.path) {
+      socket.once('finish', () => socket.destroy());
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
 
       return;

@@ -513,7 +513,7 @@ A node that does not come back keeps its request: cancelled, it stays `cancellin
 was installing cannot be cancelled. Either way the node stays drained and takes no other update.
 The way out is to remove the node (`vespiary nodes rm <id>`, which refuses while it still holds
 jobs), which drops the request and audits it as `updates.cancel`. A node that rejoins later starts
-with no request.
+with no request. A satellite needs a new token for that.
 
 Members that share the store write a request only over the state they read, so two members never
 both queue an update for one node, and none writes back a request another closed meanwhile.

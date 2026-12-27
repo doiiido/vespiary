@@ -7,7 +7,12 @@ import {
   OAUTH_SCOPE_PREFIX,
 } from '#api/auth/oauth/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
-import { forbidden, notFound } from '#core/errors.mjs';
+import {
+  forbidden,
+  notFound,
+  TOKEN_REFUSED,
+  unauthenticated,
+} from '#core/errors.mjs';
 import { newId, randomToken } from '#core/ids.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
@@ -202,6 +207,25 @@ const verify = async ({ store, clock }, token) => {
 };
 
 /**
+ * Refuses a token that ended since its request was let in, inside the
+ * transaction that acts on it.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {string} id - The token
+ * @returns {Promise<void>}
+ */
+export const assertTokenLive = async ({ store, clock }, id) => {
+  const row = await store.get(
+    'SELECT id FROM api_tokens WHERE id = ? AND revoked = 0 AND (expires_at IS NULL OR expires_at > ?)',
+    [id, clock.now()]
+  );
+
+  if (!row) {
+    throw unauthenticated(TOKEN_REFUSED);
+  }
+};
+
+/**
  * Who a listed token was made by. Tokens from before that was recorded, and
  * those made with one of them, name nobody.
  *
@@ -317,16 +341,48 @@ const isJoined = row =>
     (row.scope?.startsWith('node:') && row.last_used_at !== null));
 
 /**
- * Revokes and audits the live tokens of some owners, inside a transaction.
- * Call it last there: on postgres an audit row locks the audit counter until
- * commit, and other transactions take that lock after those on jobs.
+ * Revokes and audits tokens inside a transaction; what they opened ends once
+ * it commits. Call it last there: on postgres an audit row locks the audit
+ * counter until commit, and other transactions take that lock after those on
+ * jobs.
+ *
+ * @param {ServiceDeps} deps - The store, transactor, clock and event bus
+ * @param {Row[]} rows - The tokens: their id, label and role
+ * @param {(row: Row) => { reason: string } & Record<string, unknown>} why - Why
+ * a token ends, for the audit log
+ * @returns {Promise<number>} How many tokens were revoked
+ */
+const revokeAudited = async (deps, rows, why) => {
+  const { store, tx, events } = deps;
+
+  // One by one: a list of ids could pass sqlite's limit of bound values.
+  for (const row of rows) {
+    await store.run('UPDATE api_tokens SET revoked = 1 WHERE id = ?', [row.id]);
+  }
+
+  for (const row of rows) {
+    await record(deps, {
+      actor: 'vespiary',
+      via: 'daemon',
+      action: 'token.revoke',
+      target: row.id,
+      data: { label: row.label, role: row.role, ...why(row) },
+    });
+    tx.onCommit(() => events.revoke(`token:${row.id}`));
+  }
+
+  return rows.length;
+};
+
+/**
+ * Revokes the live tokens of some owners, as the last step of a transaction.
  *
  * @param {ServiceDeps} deps - The store, transactor, clock and event bus
  * @param {(ownerId: string) => boolean} isGone - Whether an owner's tokens end
  * @returns {Promise<number>} How many tokens were revoked
  */
 const revokeOwned = async (deps, isGone) => {
-  const { store, tx, clock, events } = deps;
+  const { store, clock } = deps;
   const rows = await store.all(
     `SELECT t.id, t.label, t.role, t.scope, t.owner_id, t.last_used_at,
             b.value AS bound_node
@@ -341,28 +397,34 @@ const revokeOwned = async (deps, isGone) => {
     row => isGone(row.owner_id) && !granted.has(row.id) && !isJoined(row)
   );
 
-  // One by one: a list of ids could pass sqlite's limit of bound values.
-  for (const row of ending) {
-    await store.run('UPDATE api_tokens SET revoked = 1 WHERE id = ?', [row.id]);
-  }
+  return revokeAudited(deps, ending, row => ({
+    personId: row.owner_id,
+    reason: 'the person who made it is no longer an owner',
+  }));
+};
 
-  for (const row of ending) {
-    await record(deps, {
-      actor: 'vespiary',
-      via: 'daemon',
-      action: 'token.revoke',
-      target: row.id,
-      data: {
-        label: row.label,
-        role: row.role,
-        personId: row.owner_id,
-        reason: 'the person who made it is no longer an owner',
-      },
-    });
-    tx.onCommit(() => events.revoke(`token:${row.id}`));
-  }
+/**
+ * Revokes the live `node` tokens that stand for a node, as the last step of
+ * the transaction that removes it: those scoped to it when they were made, or
+ * bound to it by their first join.
+ *
+ * @param {ServiceDeps} deps - The store, transactor, clock and event bus
+ * @param {string} nodeId - The node
+ * @returns {Promise<number>} How many tokens were revoked
+ */
+export const revokeNodeTokens = async (deps, nodeId) => {
+  const rows = await deps.store.all(
+    `SELECT id, label, role FROM api_tokens
+      WHERE revoked = 0 AND role = 'node'
+        AND (expires_at IS NULL OR expires_at > ?)
+        AND (scope = ? OR id IN (SELECT key FROM kv WHERE namespace = ? AND value = ?))`,
+    [deps.clock.now(), `node:${nodeId}`, TOKEN_BINDINGS, JSON.stringify(nodeId)]
+  );
 
-  return ending.length;
+  return revokeAudited(deps, rows, () => ({
+    nodeId,
+    reason: 'its node was removed',
+  }));
 };
 
 /**

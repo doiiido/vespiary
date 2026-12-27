@@ -6,7 +6,12 @@ import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { describe, it, mock } from 'node:test';
 
-import { unavailable, VespiaryError } from '#core/errors.mjs';
+import {
+  TOKEN_REFUSED,
+  unauthenticated,
+  unavailable,
+  VespiaryError,
+} from '#core/errors.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { readJson } from '#core/fs.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
@@ -38,6 +43,19 @@ const {
 } = await import('#test/executor.mjs');
 
 const LEASE_TTL_MS = 60_000;
+
+/** What doctor says when the node has to join again. */
+const REFUSED_TOKEN =
+  /primary refuses this node's token.*restart the daemon if.*join again.*new one/;
+
+/** A failure that says nothing of the token: the lease may well be good. */
+const TEMPORARY = /** @type {const} */ ([
+  ['cannot be reached', () => unavailable('primary unreachable')],
+  [
+    'gets a request without the token',
+    () => unauthenticated('authentication required'),
+  ],
+]);
 
 /**
  * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
@@ -296,6 +314,225 @@ describe('executor resilience', () => {
       what: "the orphan's state to go",
     });
   });
+
+  // The primary ends a removed node's token, so its orphans cannot be told
+  // apart by asking for the jobs it still holds.
+  for (const [why, failure, stops] of /** @type {const} */ ([
+    ['refuses the node token', () => unauthenticated(TOKEN_REFUSED), true],
+    ...TEMPORARY.map(
+      ([name, error]) => /** @type {const} */ ([name, error, false])
+    ),
+  ])) {
+    it(`${stops ? 'stops' : 'leaves'} an agent left by the last daemon when the primary ${why}`, async t => {
+      const h = await createExecutorHarness();
+      const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '30000' });
+      const first = h.executor();
+      const second = h.executor();
+      await first.start();
+      await waitForState(h.services, job.id, ['running']);
+      const orphan = await agentOf(h, job.id);
+      const pids = [orphan.pid, orphan.agentPid];
+      t.after(async () => {
+        // Whatever still runs would write to the home while it is deleted.
+        for (const pid of pids.filter(isAlive)) {
+          process.kill(-pid, 'SIGKILL');
+        }
+        await waitUntil(() => !pids.some(isAlive), {
+          what: 'the processes to die',
+        });
+        await first.stop();
+        await second.stop();
+        await h.cleanup();
+      });
+      await first.stop();
+      h.clock.advance(LEASE_TTL_MS + 1);
+      await h.services.queue.reclaimExpired();
+      h.services.queue.leasedBy = async () => {
+        throw failure();
+      };
+
+      await second.start();
+      const status = await second.status();
+      assert.equal(status.ready, false, 'it leases nothing');
+      assert.match(
+        String(status.notReady),
+        stops ? REFUSED_TOKEN : new RegExp(failure().message)
+      );
+      assert.equal(status.jobs.length, stops ? 1 : 0);
+
+      if (!stops) {
+        assert.ok(isAlive(orphan.agentPid));
+        return;
+      }
+
+      await waitUntil(async () => !isAlive(orphan.agentPid), {
+        what: 'the orphaned agent to stop',
+      });
+      await waitUntil(
+        async () => {
+          const left = await pathExists(stateFile(h.paths, job.id));
+          return !left;
+        },
+        { what: "the orphan's state to go" }
+      );
+    });
+  }
+
+  it('stops asking for jobs while the primary refuses the node token, and leases again once it is accepted', async t => {
+    const h = await createExecutorHarness();
+    const { queue } = h.services;
+    const lease = queue.lease.bind(queue);
+    const leasedBy = queue.leasedBy.bind(queue);
+    let refused = false;
+    const asked = { lease: 0, leasedBy: 0 };
+    queue.lease = async request => {
+      if (refused) {
+        asked.lease += 1;
+        throw unauthenticated(TOKEN_REFUSED);
+      }
+      return lease(request);
+    };
+    queue.leasedBy = async nodeId => {
+      if (refused) {
+        asked.leasedBy += 1;
+        throw unauthenticated(TOKEN_REFUSED);
+      }
+      return leasedBy(nodeId);
+    };
+    // Only `poke()` runs a pass.
+    const executor = h.executor({ pollMs: 60_000 });
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    const before = await executor.status();
+    assert.equal(before.ready, true);
+
+    refused = true;
+    await waitUntil(
+      async () => {
+        await executor.poke();
+        return asked.lease > 0;
+      },
+      { what: 'the refused lease' }
+    );
+    const status = await executor.status();
+    assert.equal(status.ready, false);
+    assert.match(String(status.notReady), REFUSED_TOKEN);
+
+    for (let pass = 0; pass < 30; pass += 1) {
+      await executor.poke();
+    }
+    assert.equal(asked.lease, 1, 'it asks for no more jobs');
+    assert.ok(asked.leasedBy <= 5, `backs off: ${asked.leasedBy} tries`);
+
+    refused = false;
+    const job = await enqueueJob(h, {});
+    await waitUntil(
+      async () => {
+        await executor.poke();
+        const { ready } = await executor.status();
+        return ready;
+      },
+      { what: 'the executor to be ready again' }
+    );
+    const after = await executor.status();
+    assert.equal(after.notReady, null);
+    await executor.poke();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+  });
+
+  it('stops a job, and starts none waiting for it, once the primary refuses the node token', async t => {
+    const h = await createExecutorHarness();
+    const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '30000' });
+    // Only `beat()` renews, and the local fence stays out of the way.
+    const executor = h.executor({
+      heartbeatMs: 60_000,
+      leaseTtlMs: 3 * LEASE_TTL_MS,
+    });
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    await executor.start();
+    await waitForState(h.services, job.id, ['running']);
+    const info = await agentOf(h, job.id);
+    h.clock.advance(LEASE_TTL_MS + 1);
+    await h.services.queue.reclaimExpired();
+    await waitUntil(
+      async () => {
+        await executor.poke();
+        const { deferred } = await executor.status();
+        return deferred.includes(job.id);
+      },
+      { what: 'the new lease to wait for the old attempt' }
+    );
+    h.services.queue.heartbeat = async () => {
+      throw unauthenticated(TOKEN_REFUSED);
+    };
+
+    await executor.beat();
+    const { jobs, deferred } = await executor.status();
+    assert.equal(jobs[0]?.stopping, 'lost');
+    assert.deepEqual(deferred, []);
+    await waitUntil(
+      async () => {
+        const status = await executor.status();
+        return status.jobs.length === 0;
+      },
+      { what: 'the job to be let go' }
+    );
+    assert.equal(isAlive(info.agentPid), false);
+    const left = await agentOf(h, job.id);
+    assert.equal(left.agentPid, info.agentPid, 'no new attempt started');
+  });
+
+  for (const [why, failure] of TEMPORARY) {
+    it(`keeps a job, and the one waiting for it, when a renewal ${why}`, async t => {
+      const h = await createExecutorHarness();
+      const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '30000' });
+      // Only `beat()` renews, and the local fence stays out of the way.
+      const executor = h.executor({
+        heartbeatMs: 60_000,
+        leaseTtlMs: 3 * LEASE_TTL_MS,
+      });
+      t.after(async () => {
+        await executor.stop();
+        await h.cleanup();
+      });
+      await executor.start();
+      await waitForState(h.services, job.id, ['running']);
+      const info = await agentOf(h, job.id);
+      h.clock.advance(LEASE_TTL_MS + 1);
+      await h.services.queue.reclaimExpired();
+      await waitUntil(
+        async () => {
+          await executor.poke();
+          const { deferred } = await executor.status();
+          return deferred.includes(job.id);
+        },
+        { what: 'the new lease to wait for the old attempt' }
+      );
+      let renewals = 0;
+      h.services.queue.heartbeat = async () => {
+        renewals += 1;
+        throw failure();
+      };
+
+      await executor.beat();
+      assert.equal(renewals, 2, 'both leases were asked for');
+      const { jobs, deferred } = await executor.status();
+      assert.equal(jobs[0]?.stopping, null);
+      assert.deepEqual(deferred, [job.id]);
+      assert.ok(isAlive(info.agentPid));
+    });
+  }
 
   it('fails a job whose state cannot be saved instead of leaving it tracked', async t => {
     const h = await createExecutorHarness();

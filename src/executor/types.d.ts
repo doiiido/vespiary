@@ -284,7 +284,10 @@ export interface ExecutorTimings {
 /** What changes while the executor runs. */
 export interface ExecutorFlags {
   running: boolean;
-  /** Nothing is leased until the jobs this node held are reattached (and the agent launcher checks out). */
+  /**
+   * Nothing is leased until the jobs this node held are reattached (and the
+   * agent launcher checks out), nor once the primary refuses the node token.
+   */
   ready: boolean;
   filling: boolean;
   readying: boolean;

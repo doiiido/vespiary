@@ -1,4 +1,5 @@
 import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from '#config/constants.mjs';
+import { isTokenRefusal } from '#core/errors.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
@@ -9,7 +10,7 @@ import { launch } from './launch.mjs';
 import { JOB_LIMIT, setPoolReason, updatePool } from './pool/index.mjs';
 import { poolSlots } from './pool/model.mjs';
 import { POOL_REASON } from './pool/reasons.mjs';
-import { tryReady } from './readiness.mjs';
+import { notReadyReason, tryReady } from './readiness.mjs';
 import { hold, track } from './runtime.mjs';
 
 /** @import { ExecJob, ExecutorRuntime, TrackedJob } from './types.d.ts' */
@@ -118,6 +119,23 @@ export const nodeAvailability = async runtime => {
 };
 
 /**
+ * Logs a failed lease. After a refused node token, as on a node that was
+ * removed, asking again every pass would never end: getting ready backs off
+ * instead, and doctor shows why.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {unknown} error - What the lease threw
+ */
+const leasingFailed = ({ log, flags }, error) => {
+  log.warn({ err: error }, 'leasing failed');
+
+  if (isTokenRefusal(error)) {
+    flags.ready = false;
+    flags.notReady = notReadyReason(error);
+  }
+};
+
+/**
  * Leases one job per ramp-up window.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
@@ -178,7 +196,7 @@ export const fill = async runtime => {
       setPoolReason(runtime, POOL_REASON.insufficient);
     }
   } catch (error) {
-    runtime.log.warn({ err: error }, 'leasing failed');
+    leasingFailed(runtime, error);
   } finally {
     flags.filling = false;
   }

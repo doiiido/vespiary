@@ -3,6 +3,7 @@ import {
   forbidden,
   hasErrorCode,
   isVespiaryError,
+  TOKEN_REFUSED,
   unauthenticated,
 } from '#core/errors.mjs';
 
@@ -36,7 +37,7 @@ const tokenNode = async (ctx, bearer) => {
   const token = await ctx.services.tokens.verify(bearer);
 
   if (!token) {
-    throw unauthenticated('invalid or expired token');
+    throw unauthenticated(TOKEN_REFUSED);
   }
 
   if (token.role !== 'node') {
@@ -151,13 +152,15 @@ export const loginTunnel = async (ctx, throttle, req) => {
  */
 export const tunnelStillValid = async (ctx, tunnel) => {
   try {
+    // First, as removing a node also revokes its token: the tunnel's history
+    // must say the node was removed.
+    await ctx.services.nodes.get(tunnel.nodeId);
+
     const nodeId = await tokenNode(ctx, tunnel.peer.bearer);
 
     if (nodeId !== tunnel.nodeId) {
       return false;
     }
-
-    await ctx.services.nodes.get(nodeId);
   } catch (error) {
     const gone = ['E_UNAUTHENTICATED', 'E_FORBIDDEN', 'E_NOT_FOUND'].some(
       code => hasErrorCode(error, /** @type {any} */ (code))
@@ -178,7 +181,9 @@ export const tunnelStillValid = async (ctx, tunnel) => {
 
 /**
  * Answers a refused upgrade with a plain HTTP error, so the node sees the
- * status (404 from an older primary, 401, 403, 429).
+ * status (404 from an older primary, 401, 403, 429). Destroyed once sent: a
+ * client that never closes its side would keep the connection, and the daemon
+ * waits for each one before it stops.
  *
  * @param {Duplex} socket - The raw connection
  * @param {unknown} error - Why it is refused
@@ -193,6 +198,7 @@ export const refuseUpgrade = (socket, error) => {
       : { code: 'E_INTERNAL', message: 'tunnel failed' },
   });
 
+  socket.once('finish', () => socket.destroy());
   socket.end(
     `HTTP/1.1 ${status} Tunnel refused\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`
   );
