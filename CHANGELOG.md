@@ -4,6 +4,15 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Every approval can be dismissed: chat takes `dismiss <ref>`, and the job review row and node
+  file list have **Dismiss** too. Questions of jobs that ended are withdrawn by themselves.
+  Cards say what each choice does.
+- `notify_humans` questions and blockers are messages again, not approvals. Use
+  `decision_request` for a choice.
+- A request posted by an admin over the CLI, API or MCP waits on the orchestrator, which can
+  also close a request it escalated. A nudge to a busy orchestrator is queued, not refused.
+  Nodes can update in either order.
+
 - Checks in writable review exports can read Git history at the reviewed commit after
   setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
 - Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
