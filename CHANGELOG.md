@@ -5,9 +5,11 @@ All notable changes to Vespiary are listed here.
 ## Unreleased
 
 - The merge queue selects a separate model for conflict review. Include at least two models
-  in an explicit repair list. Review requires single-model usage from each worker. Aliases
-  and local tags cannot prove independence. A review waiting for a slot stops after 15
-  minutes. Update the primary first, then workers, and retry repairs missing usage evidence.
+  in an explicit repair list. Review requires single-model usage from each worker. The model
+  must come from that usage: one that Vespiary fills in for cost records does not count.
+  Aliases and local tags cannot prove independence. A review waiting for a slot stops after
+  15 minutes. Update the primary first, then workers, and retry repairs missing usage
+  evidence.
 - Every approval can be dismissed: chat takes `dismiss <ref>`, and the job review row and node
   file list have **Dismiss** too. Questions of jobs that ended are withdrawn by themselves.
   Cards say what each choice does.

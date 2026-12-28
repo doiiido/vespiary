@@ -150,9 +150,9 @@ const releaseGit = async (runtime, item) => {
  * @param {Record<string,unknown>} metadata - Completion evidence */
 const recordMetadata = (item, status, metadata) => {
   const reported = mainModel(status.usage);
-  if (hunkJob(item.state.job) && status.usage.length === 1) {
-    // The selected model below is a display fallback, never proof of execution.
-    metadata.repairModel = reported;
+  if (hunkJob(item.state.job)) {
+    // Usage names the selected model when the agent reports none.
+    metadata.repairModel = status.reportedModel ?? undefined;
   }
   item.state.model = reported ?? item.state.model;
   metadata.model = item.state.model;

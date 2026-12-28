@@ -6,6 +6,7 @@ import { every } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { codexUsageReader } from '#providers/codex/live-usage.mjs';
 import { newestWindows } from '#providers/usage-windows.mjs';
+import { mainModel } from '#providers/usage.mjs';
 
 import {
   LIVE_USAGE_FILE,
@@ -139,6 +140,7 @@ export const describeExit = (
       : null,
     isError: output.isError || Boolean(exit.configurationError),
     sessionId: output.sessionId,
+    reportedModel: output.usage.length === 1 ? mainModel(output.usage) : null,
     usage: output.usage.map(entry => ({
       ...entry,
       model: entry.model ?? run.spec.model,

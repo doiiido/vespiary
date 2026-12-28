@@ -457,8 +457,9 @@ models with available accounts, then the original worker. Each distinct target g
 one attempt, up to four by default. The queue picks the first distinct review model
 from the same list, skipping unavailable workers. Include at least two independent
 models for agent repairs. Each writer and reviewer must report a single model in
-usage that matches the selection. The queue recognizes versioned Claude, Codex
-and Grok models in its catalogue. Claude family aliases count with their releases.
+usage that matches the selection. A model that Vespiary fills in for cost records does
+not count, and Grok reports none, so a Grok repair needs your decision. The queue
+recognizes versioned Claude, Codex and Grok models in its catalogue. Claude family aliases count with their releases.
 Local tags such as Ollama's `latest` and `8b` can name the same model. Without a
 runtime digest they cannot prove independence. If the queue cannot verify the
 models, select supported models that report usage and retry integration.

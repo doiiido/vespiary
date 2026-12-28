@@ -117,6 +117,7 @@ export const jobStatusSchema = z.object({
     .transform(text => text?.slice(0, STATUS_ERROR_MAX) ?? null),
   isError: z.boolean(),
   sessionId: z.string().max(200).nullable(),
+  reportedModel: z.string().min(1).max(200).nullable().optional(),
   resultText: z.string().transform(boundResultText),
   usage: z
     .array(
