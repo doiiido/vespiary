@@ -212,7 +212,13 @@ missing command by exit code 126 or 127, and by the messages of `make`, `node --
 Yarn, which exit with another code. With other tools that hide the exit code, such as `npx`, it is
 a normal failure.
 
-Set `waitForRequiredCI` to require GitHub checks even when a person approves the candidate.
+Set `waitForRequiredCI` to true to wait for GitHub.com protected status checks before
+asking for per-entry approval and again before pushing. The queue reads every page of
+check runs and commit statuses for the candidate or batch tip. If results are incomplete,
+the queue reports the problem and retries. The setting defaults to false.
+[Observe CI](ci-observe.md) shows job and branch activity independently, so optional
+workflows can still be queued when a change lands.
+
 The queue combines required status checks from classic branch protection and all active rulesets
 that apply to the base branch. If a rule specifies a GitHub App, that app must report the check.
 If either source cannot be read, the queue cannot confirm that CI passed.
@@ -476,6 +482,13 @@ Unsupported conflicts or exhausted attempts park the entry for owner inspection.
 appears once the target, the settings or a new attempt could change the outcome.
 
 ## Authorize landing
+
+With per-entry approval, independent work can pass an entry or batch waiting for a person.
+The queue builds that work on the current target, discarding any preparation based on the
+unapproved commit. A conflict repair stays with the candidate it was prepared against.
+Dependencies still have to land first. Several requests can be open at
+once. When one change lands, the queue withdraws requests for the old base and rebuilds
+those candidates without spending a retry. Each new candidate needs fresh approval.
 
 Inspect the two SHAs, review, integration log and check results. Select **Approve Land**
 and verify with an owner passkey. The decision covers
