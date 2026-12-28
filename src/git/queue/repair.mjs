@@ -1,23 +1,25 @@
 import { z } from 'zod';
 
 import { providerId } from '#config/fields.mjs';
-import { conflict } from '#core/errors.mjs';
+import { conflict, unavailable } from '#core/errors.mjs';
 import { named, newReview } from '#executor/landing-rule.mjs';
 
-import { enqueueUnplanned } from './candidate-jobs.mjs';
-import { generatedConflict } from './candidate-placement.mjs';
 import {
   MERGE_QUEUE_ACTOR,
   REPAIR_BASE_RULE,
+  REPAIR_MAX_OUTPUT_TOKENS,
   REPAIR_REVIEW_RULE,
 } from './constants.mjs';
-import { trainKey } from './lease.mjs';
+import { generate } from './repair-generate.mjs';
 import {
+  advance,
   fingerprint,
+  nextTarget,
   repairWorker,
   requireReviewer,
   recordApproval,
   reportedModel,
+  restart,
   targets,
   vetted,
 } from './repair-policy.mjs';
@@ -60,13 +62,18 @@ export async function assertPolicy(ctx, e, policy, landing = false) {
  * @param {boolean} review - Inspect final patch */
 const dispatch = async ({ ctx, e, source }, r, target, review) => {
   const [provider, ...model] = target.split(':');
-  const { intent, hunks, comparison } = r.report;
+  const { intent, hunks, comparison, targetLog: targetChanges } = r.report;
   const instruction = review
-    ? `Check the resulting patch against both sides and the approved intent. ${REPAIR_REVIEW_RULE} ${REPAIR_BASE_RULE} If the comparison lists commits, check each one, because all of them land. Reply exactly APPROVED or BLOCKER.`
-    : `Return a JSON array with one replacement string per hunk in order, preserving what each side changed. ${REPAIR_BASE_RULE} No markers. Limit output to 3000 tokens.`;
+    ? `Check the resulting patch against both sides and the approved intent. ${REPAIR_REVIEW_RULE} ${REPAIR_BASE_RULE} If the comparison lists commits, check each one, because all of them land. Reply exactly APPROVED, or BLOCKER followed by one sentence that says what is wrong.`
+    : `Return a JSON array with one replacement string per hunk in order, preserving what each side changed. targetChanges says why the target changed. If previousAttempt is given, it says why the last try was refused. ${REPAIR_BASE_RULE} No markers. Limit output to 3000 tokens.`;
   const payload = review
-    ? { intent, hunks, comparison }
-    : { intent, hunks: r.pending };
+    ? { intent, targetChanges, hunks, comparison }
+    : {
+        intent,
+        targetChanges,
+        previousAttempt: r.feedback,
+        hunks: r.pending,
+      };
   const job = await ctx.services.queue.enqueue(
     {
       project: source.projectId,
@@ -103,8 +110,14 @@ const dispatch = async ({ ctx, e, source }, r, target, review) => {
 };
 
 /** @param {RepairRequest} request - Current entry
- * @param {string} reason - Last failure */
-export async function retryRepair(request, reason) {
+ * @param {string} reason - Last failure
+ * @param {{feedback?:string,rejected?:boolean}} [last] - What the next model
+ * learns, and whether a complete result was refused */
+export async function retryRepair(
+  request,
+  reason,
+  { feedback, rejected } = {}
+) {
   const { e, policy } = request;
   const r = e.repair;
   if (!r?.pending?.length) {
@@ -121,10 +134,12 @@ export async function retryRepair(request, reason) {
   delete e.checkedHead;
   delete e.checkedBase;
   e.state = 'rebasing';
-  while (
-    r.attempts.length < Math.min(policy.maxRepairAttempts, r.models.length)
-  ) {
-    const target = r.models[r.attempts.length];
+  if (rejected) {
+    restart(r);
+  }
+  r.feedback = feedback?.slice(0, 1000);
+  let target = nextTarget(r, policy.maxRepairAttempts);
+  while (target) {
     try {
       await dispatch(request, r, target, false);
       return;
@@ -137,6 +152,11 @@ export async function retryRepair(request, reason) {
         duration: 0,
       });
     }
+    target = nextTarget(r, policy.maxRepairAttempts);
+  }
+  // Nothing judged the work, so a later pass may still repair it.
+  if (r.attempts.length && r.attempts.every(a => a.status === 'unavailable')) {
+    throw unavailable(`No repair model could run. ${reason}`);
   }
   throw conflict(`Repair attempts exhausted. ${reason}`);
 }
@@ -167,13 +187,17 @@ export async function response(request, job, integration) {
   const valid =
     job.state === 'succeeded' &&
     text.length <= 16000 &&
-    usage.outputTokens <= 4096;
+    usage.outputTokens <= REPAIR_MAX_OUTPUT_TOKENS;
   if (r.review === job.id) {
     if (valid && text === 'APPROVED') {
       recordApproval(r, job, target, integration.metadata.commit);
       return;
     }
-    return retryRepair(request, refusal(r, { valid, text }));
+    const rejected = valid && text.startsWith('BLOCKER');
+    return retryRepair(request, refusal(r, { valid, text }), {
+      rejected,
+      feedback: rejected ? text : undefined,
+    });
   }
   return replacements(request, job, r, { valid, usage, text, target });
 }
@@ -197,7 +221,9 @@ export async function inspectReplay(request, job) {
   if (!report) {
     const failure = replayFailure(job);
     if (e.repair) {
-      await retryRepair(request, failure ?? 'Replay failed');
+      await retryRepair(request, failure ?? 'Replay failed', {
+        feedback: failure ?? undefined,
+      });
       return true;
     }
     if (m.replayChange && failure) {
@@ -227,15 +253,7 @@ export async function inspectReplay(request, job) {
   r.report = report;
   const pending = report.hunks.filter(h => h.resolution === undefined);
   if (pending.length) {
-    r.pending = pending;
-    r.prefix = m.answers;
-    const files = named(new Set(pending.map(h => h.path)));
-    const reason = `Conflicts with ${m.targetBranch} in ${files}. Queue fix starts a job that resolves them.`;
-    // Only checks can tell whether text that an agent writes here works.
-    if (!policy.checks.length) {
-      throw conflict(reason);
-    }
-    await retryRepair(request, reason);
+    await resolvePending(request, job, pending);
     return true;
   }
   if (report.generate) {
@@ -243,6 +261,28 @@ export async function inspectReplay(request, job) {
     return true;
   }
   return reviewPatch(request, r, job);
+}
+
+/** @param {RepairRequest} request - Active integration
+ * @param {Job} job - Replay that stopped at a conflict
+ * @param {ReplayReport['hunks']} pending - Hunks an agent has to write */
+async function resolvePending(request, job, pending) {
+  const { policy } = request;
+  const r = /** @type {Repair} */ (request.e.repair);
+  const m = job.metadata;
+  advance(r, m.answers);
+  r.pending = pending;
+  r.prefix = m.answers;
+  if (!m.answers?.length) {
+    r.first = pending;
+  }
+  const files = named(new Set(pending.map(h => h.path)));
+  const reason = `Conflicts with ${m.targetBranch} in ${files}. Queue fix starts a job that resolves them.`;
+  // Only checks can tell whether text that an agent writes here works.
+  if (!policy.checks.length) {
+    throw conflict(reason);
+  }
+  await retryRepair(request, reason);
 }
 
 /** @param {ModuleContext} ctx - Leader
@@ -321,7 +361,12 @@ async function replacements(request, job, r, { valid, usage, text, target }) {
     data: { ...attempt, files: r.report.files },
   });
   if (!answers) {
-    return retryRepair(request, 'Missing replacements');
+    return retryRepair(request, 'Missing replacements', {
+      feedback:
+        attempt.status === 'invalid'
+          ? 'The reply was not a JSON array with one string per hunk.'
+          : undefined,
+    });
   }
   r.stage = 'replaying';
   return [...(r.prefix ?? []), ...answers];
@@ -350,56 +395,6 @@ function validateReplay({ policy, source, e }, job) {
   ) {
     throw conflict('Invalid replay evidence');
   }
-}
-
-/** @param {RepairRequest} request - Current entry
- * @param {Job} job - Provisional commit
- * @param {Repair} r - Attempt */
-async function generate({ ctx, policy, source, e }, job, r) {
-  const { report } = r;
-  const m = job.metadata;
-  if (!m.pushed || !m.commit || m.generateFrom) {
-    throw conflict('Missing generator input');
-  }
-  const checks = policy.regenerate
-    .filter(rule => rule.paths.some(p => report.files.includes(p)))
-    .map(rule => rule.command);
-  if (!checks.length) {
-    throw conflict('Missing generator rules');
-  }
-  // What a generator writes is not known beforehand, so no other node gets
-  // the project's signature for it.
-  const conflicted = generatedConflict(m, report.files, policy.regenerate);
-  const regenerate = {
-    project: source.projectId,
-    parentId: e.id,
-    mode: /** @type {const} */ ('rw'),
-    baseRef: m.commit,
-    maxAttempts: 1,
-    title: `Regenerate ${e.id}`,
-    prompt: 'Regenerate conflicted outputs',
-    metadata: {
-      deterministic: true,
-      requireSignature: policy.requireSignature,
-      replayChange: true,
-      mergeHead: e.head,
-      reviewedBase: e.reviewedBase,
-      mergeMethod: landingMethod(e, policy.mergeMethod),
-      generateFrom: e.base,
-      targetBranch: m.targetBranch,
-      regenerate: policy.regenerate,
-      prior: report,
-      checks,
-    },
-  };
-  const next = await enqueueUnplanned(ctx, policy, regenerate, conflicted);
-  await ctx.services.kv.set(
-    'merge.train',
-    trainKey(source.metadata.mergeSource, m.targetBranch, e.id),
-    next.id
-  );
-  e.integration = next.id;
-  r.stage = 'regenerating';
 }
 
 /** Even if a resolved conflict adds exactly the reviewed lines, nobody has seen

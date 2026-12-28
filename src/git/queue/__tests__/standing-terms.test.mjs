@@ -198,6 +198,7 @@ const queueSettings = {
   failedRetentionHours: [1, false],
   historyDays: [5, false],
   queueFixOnFailure: [true, false],
+  parkStoppedConflicts: [true, false],
 };
 
 /** The same for the review settings of a project. A round limit counts only

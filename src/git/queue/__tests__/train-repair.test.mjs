@@ -332,7 +332,9 @@ for (const scenario of [
       assert.deepEqual(requests, []);
       const alerts = t.eventsOf('alert').map(e => e.data.kind);
       assert.ok(alerts.includes('merge.failure'));
-      assert.equal(next.fix, undefined);
+      // The stopped repair hands the conflict to one fix job.
+      const after = await step();
+      assert.ok(after.fix, after.reason);
       return;
     }
     assert.equal(next.repair?.attempts[1].target, repairModels[1], next.reason);

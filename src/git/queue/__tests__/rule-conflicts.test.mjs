@@ -84,7 +84,7 @@ it('waits for a free slot instead of dropping the review', async () => {
 
 it('names the files and the way on if only an agent could resolve a conflict', async () => {
   await using t = await createTestServices();
-  const repo = await lab(t, {});
+  const repo = await lab(t, { parkStoppedConflicts: true });
   const { ctx, p, commit, publish } = repo;
   const id = await bothSides(
     repo,

@@ -4,6 +4,13 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- The merge queue tries harder to land conflicting work. A rebase with several conflicting
+  commits no longer runs out of repair attempts, repair models see why the target changed and
+  why the last answer was refused, a moving target allows five times as many rebuilds, and a
+  conflict that repair gives up on gets one fix job with its own review. Set
+  `parkStoppedConflicts` to keep such entries for an owner. The queue's fix and check repair
+  agents no longer wait behind other jobs. Update all nodes, as an older node sends repair
+  models less context.
 - The merge queue selects a separate model for conflict review. Include at least two models
   in an explicit repair list. Review requires single-model usage from each worker. The model
   must come from that usage: one that Vespiary fills in for cost records does not count.

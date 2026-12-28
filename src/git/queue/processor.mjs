@@ -10,7 +10,7 @@ import { eachQueue } from './each-queue.mjs';
 import { discover } from './enrollment.mjs';
 import { sweep } from './equivalence.mjs';
 import { compare, failedGate, validateIntegration } from './evidence.mjs';
-import { needsPerson } from './failure-cause.mjs';
+import { awaitsNode, needsPerson } from './failure-cause.mjs';
 import { advanceRepairs, repairable, startRepair } from './gate-repair.mjs';
 import { retire } from './hygiene.mjs';
 import { confirmLanding } from './inspect-landing.mjs';
@@ -202,6 +202,7 @@ const park = ({ lane, entry }, policy, error) => {
     entry.repair.stage = 'parked';
   }
   delete entry.approved;
+  entry.awaitsNode = awaitsNode(error) || undefined;
   entry.reason = reason;
 };
 
@@ -399,7 +400,11 @@ async function decide(ctx, p, work, { source, policy, waiting }) {
         throw error;
       }
       if (e.repair?.pending) {
-        return retryRepair({ ctx, e, source, policy }, failureText(error));
+        const reason = failureText(error);
+        return retryRepair({ ctx, e, source, policy }, reason, {
+          rejected: true,
+          feedback: reason,
+        });
       }
       if (!repairable(e, policy)) {
         throw error;

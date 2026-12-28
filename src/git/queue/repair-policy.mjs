@@ -66,6 +66,7 @@ export async function targets(ctx, policy, source) {
       order.push(`ollama:${model}`);
     }
     const accounts = await ctx.services.accounts.list();
+    const preferred = [];
     for (const id of /** @type {const} */ (['codex', 'claude'])) {
       if (
         !providers[id].enabled ||
@@ -88,7 +89,13 @@ export async function targets(ctx, policy, source) {
           cheap ?? (id === 'codex' ? 'gpt-5.4-mini' : 'claude-haiku-4-5')
         }`
       );
+      // A name the owner listed still runs if the account refuses the one above.
+      const [first] = providers[id].preferredModels;
+      if (first) {
+        preferred.push(`${id}:${first}`);
+      }
     }
+    order.push(...preferred);
     order.push(source.provider + (source.model ? `:${source.model}` : ''));
   }
   return { models: [...new Set(order)], policy: fingerprint(policy, settings) };
@@ -193,6 +200,65 @@ function covers(choice, other) {
   );
 }
 
+/** Attempts whose answers are not in the result. */
+const UNUSED = new Set(['invalid', 'unavailable', 'rejected', 'discarded']);
+/** Attempts that do not count against `maxRepairAttempts`. */
+const FREE = new Set(['unavailable', 'accepted', 'discarded']);
+
+/** Models that could not run are skipped. After the list ends its last model
+ * gets the remaining tries, and it also gets the last try of a longer list, so
+ * list the strongest model last.
+ * @param {Repair} repair - Current replay
+ * @param {number} max - Attempts allowed
+ * @returns {string|undefined} Who repairs next, if anyone */
+export function nextTarget({ models, attempts }, max) {
+  const spent = attempts.filter(a => !FREE.has(a.status)).length;
+  if (spent >= max) {
+    return;
+  }
+  const down = new Set(
+    attempts.filter(a => a.status === 'unavailable').map(a => a.target)
+  );
+  const open = models.filter(model => !down.has(model));
+  return spent && spent === max - 1
+    ? open.at(-1)
+    : open[Math.min(spent, open.length - 1)];
+}
+
+/** A later conflict shows that Git took the last answers, so the next commit
+ * of the range does not cost another attempt.
+ * @param {Repair} r - State before this replay
+ * @param {string[]|undefined} answers - Answers this replay used */
+export function advance(r, answers) {
+  const last = r.attempts.at(-1);
+  if (
+    last?.status === 'proposed' &&
+    (answers?.length ?? 0) > (r.prefix?.length ?? 0)
+  ) {
+    last.status = 'accepted';
+    delete r.feedback;
+  }
+}
+
+/** A refused result must not keep the answers for earlier commits.
+ * @param {Repair} r - Repair whose complete result was refused */
+export function restart(r) {
+  if (!r.first || !r.prefix?.length) {
+    return;
+  }
+  r.pending = r.first;
+  delete r.prefix;
+  const last = r.attempts.at(-1);
+  if (last?.status === 'proposed') {
+    last.status = 'rejected';
+  }
+  for (const attempt of r.attempts) {
+    if (attempt.status === 'accepted') {
+      attempt.status = 'discarded';
+    }
+  }
+}
+
 /** Saved rebase answers can include earlier proposals. An invalid reply
  * supplies no answers, while an unavailable worker cannot take the review.
  * @param {Repair} repair - Current replay
@@ -205,7 +271,7 @@ export function reviewTarget(
   reported
 ) {
   const writers = prefix?.length
-    ? attempts.filter(a => a.status !== 'invalid' && a.status !== 'unavailable')
+    ? attempts.filter(a => !UNUSED.has(a.status))
     : attempts.slice(-1);
   const actual = effective && execution(effective, reported);
   return models.find(target => {

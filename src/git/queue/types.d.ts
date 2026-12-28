@@ -65,6 +65,7 @@ export type Entry = {
   inspected?: string;
   /** Policy version under which retrying this failure would give the same result. */
   settled?: string;
+  awaitsNode?: boolean;
   rebases?: number;
   started?: number;
   transportRetries?: number;
@@ -138,6 +139,8 @@ export type Repair = {
   active?: string;
   review?: string;
   reviewer?: string;
+  first?: Hunk[];
+  feedback?: string;
   reviewIdentity?: string;
   reviewModel?: string;
   approved?: string;
