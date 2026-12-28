@@ -845,6 +845,45 @@ for (const driver of DRIVERS) {
       });
     }
 
+    for (const renew of [false, true]) {
+      it(`reconsiders a selected batch when the grant is ${renew ? 'renewed later' : 'replaced by another owner'}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await queued(t, ['one', 'two'], { batchSize: 2 });
+        await addOwner(t, 'bea');
+        repo.hooks.required = async () => false;
+        await passes(repo);
+        await approve(repo, ADA, 'one');
+        repo.hooks.required = async () => true;
+        for (let i = 0; i < 12; i++) {
+          const first = await entry(repo);
+          if (first.state === 'landing') {
+            break;
+          }
+          await passes(repo, 1);
+        }
+        const selected = await entry(repo, 'two');
+        assert.equal(selected.actor, ADA);
+        if (renew) {
+          t.clock.advance(1000);
+        }
+        await control(
+          repo.ctx,
+          { action: 'grant', id: repo.p.id },
+          renew ? ADA : 'person:bea',
+          true
+        );
+        for (const name of ['one', 'two']) {
+          const reset = await entry(repo, name);
+          assert.equal(reset.state, 'needs decision');
+          assert.equal(reset.actor, undefined);
+          assert.equal(reset.approved, name === 'one' ? ADA : undefined);
+        }
+        await passes(repo);
+        const last = await entry(repo, 'two');
+        assert.equal(last.state, renew ? 'needs decision' : 'landed');
+      });
+    }
+
     it('asks for the proof again after a restart before the push', async () => {
       await using t = await createTestServices({ driver });
       const repo = await queued(t);
