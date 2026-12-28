@@ -1,8 +1,8 @@
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
-import lists from '#providers/model-lists.json' with { type: 'json' };
 import { roleProblem } from '#providers/roles.mjs';
 
+import { covers, distinct, execution, identity } from './model-identity.mjs';
 import { digest } from './policy.mjs';
 
 /** @import {Entry,Repair} from './types.d.ts' */
@@ -148,58 +148,6 @@ export function checkWorker(job, project, settings) {
   }
 }
 
-/** Local tags and arbitrary routes have no verified runtime digest. Only
- * compare releases whose provider and canonical name we recognize.
- * @param {string} target - Provider and optional model
- * @returns {string|undefined} Release, family alias or provider default */
-function identity(target) {
-  const [provider, ...parts] = target.split(':');
-  const name = parts
-    .join(':')
-    .toLowerCase()
-    .replace(/\[1m\]$/, '')
-    .replace(/-\d{4}-?\d{2}-?\d{2}$/, '');
-  if (provider === 'claude') {
-    const id = name.replace(/^claude-/, '').replace('.', '-');
-    if (
-      !parts.length ||
-      ['sonnet', 'opus', 'haiku', 'fable'].includes(id) ||
-      lists.claude.includes(`claude-${id}`)
-    ) {
-      return `claude:${id}`;
-    }
-  }
-  if (provider === 'codex' && (!parts.length || lists.openai.includes(name))) {
-    return `codex:${name}`;
-  }
-  if (provider === 'grok' && (!parts.length || lists.grok.includes(name))) {
-    return `grok:${name}`;
-  }
-}
-
-/** @param {string} selected - Node selection
- * @param {string} [reported] - Model from usage
- * @returns {string|undefined} A release consistent with the selection */
-function execution(selected, reported) {
-  const choice = identity(selected);
-  const actual = reported && identity(`${selected.split(':')[0]}:${reported}`);
-  if (!choice || !actual || !/\d/.test(actual)) {
-    return;
-  }
-  return covers(choice, actual) ? actual : undefined;
-}
-
-/** @param {string} choice - Canonical selection
- * @param {string} other - Canonical selection or release
- * @returns {boolean} Whether a default, family or exact name includes it */
-function covers(choice, other) {
-  return (
-    choice === other ||
-    (choice.endsWith(':') && other.startsWith(choice)) ||
-    (/^claude:[a-z]+$/.test(choice) && other.startsWith(`${choice}-`))
-  );
-}
-
 /** Attempts whose answers are not in the result. */
 const UNUSED = new Set(['invalid', 'unavailable', 'rejected', 'discarded']);
 /** Attempts that do not count against `maxRepairAttempts`. */
@@ -211,8 +159,8 @@ const FREE = new Set(['unavailable', 'accepted', 'discarded']);
  * @param {Repair} repair - Current replay
  * @param {number} max - Attempts allowed
  * @returns {string|undefined} Who repairs next, if anyone */
-export function nextTarget({ models, attempts }, max) {
-  const spent = attempts.filter(a => !FREE.has(a.status)).length;
+export function nextTarget({ models, attempts, spent: carried = 0 }, max) {
+  const spent = carried + attempts.filter(a => !FREE.has(a.status)).length;
   if (spent >= max) {
     return;
   }
@@ -243,20 +191,58 @@ export function advance(r, answers) {
 /** A refused result must not keep the answers for earlier commits.
  * @param {Repair} r - Repair whose complete result was refused */
 export function restart(r) {
+  const last = r.attempts.at(-1);
+  if (last?.status === 'proposed') {
+    last.status = 'rejected';
+  }
   if (!r.first || !r.prefix?.length) {
     return;
   }
   r.pending = r.first;
   delete r.prefix;
-  const last = r.attempts.at(-1);
-  if (last?.status === 'proposed') {
-    last.status = 'rejected';
-  }
   for (const attempt of r.attempts) {
     if (attempt.status === 'accepted') {
       attempt.status = 'discarded';
     }
   }
+}
+
+/** @param {Repair} [r] - Repair that a rebuild drops
+ * @returns {number|undefined} Failed attempts that still count afterwards */
+export const failedAttempts = r =>
+  r &&
+  (r.spent ?? 0) +
+    r.attempts.filter(a => a.status === 'invalid' || a.status === 'rejected')
+      .length;
+
+/** An unverified writer would leave nobody to review its answer.
+ * @param {{target:string,effective?:string,reported?:string}} attempt - Answer
+ * @returns {boolean} Whether usage confirms who wrote it */
+export const confirmed = ({ target, effective, reported }) =>
+  Boolean(
+    identity(target) &&
+    effective &&
+    matches(target, effective) &&
+    execution(effective, reported)
+  );
+
+/** @param {Repair} repair - Current replay
+ * @returns {string[]} Models that usage can confirm and another one can review */
+export function writers({ models, attempts, unfit }) {
+  const down = new Set([
+    ...(unfit ?? []),
+    ...attempts.filter(a => a.status === 'unavailable').map(a => a.target),
+  ]);
+  return models.filter(target => {
+    const writer = identity(target);
+    return (
+      writer &&
+      models.some(model => {
+        const reviewer = down.has(model) ? undefined : identity(model);
+        return reviewer && distinct(reviewer, writer);
+      })
+    );
+  });
 }
 
 /** Saved rebase answers can include earlier proposals. An invalid reply
@@ -266,11 +252,11 @@ export function restart(r) {
  * @param {string} [reported] - Reviewer's model from usage
  * @returns {string|undefined} First eligible target in the configured order */
 export function reviewTarget(
-  { models, attempts, prefix, reviewer },
+  { models, attempts, prefix, reviewer, unfit },
   effective,
   reported
 ) {
-  const writers = prefix?.length
+  const authors = prefix?.length
     ? attempts.filter(a => !UNUSED.has(a.status))
     : attempts.slice(-1);
   const actual = effective && execution(effective, reported);
@@ -285,7 +271,8 @@ export function reviewTarget(
     }
     return (
       !attempts.some(a => a.status === 'unavailable' && a.target === target) &&
-      writers.every(writer => {
+      !unfit?.includes(target) &&
+      authors.every(writer => {
         const requested = identity(writer.target);
         const selected = writer.effective;
         if (
@@ -302,18 +289,6 @@ export function reviewTarget(
       })
     );
   });
-}
-
-/** @param {Repair} r - Current replay
- * @returns {string} Eligible reviewer or an actionable failure */
-export function requireReviewer(r) {
-  const target = reviewTarget(r);
-  if (!target) {
-    throw conflict(
-      'No eligible review model. Check usage reports and select two distinct supported repair models, then retry integration'
-    );
-  }
-  return target;
 }
 
 /** @param {Repair} repair - Current replay

@@ -342,9 +342,11 @@ it('lands the approved change that a repair and its Queue fix continue', async (
       baseCommit: tip,
       pushed: true,
       mergeBranch: fix.branch,
+      reportedModel: 'gpt-5.4',
     },
   });
-  await review({ id: fix.id, head });
+  // A grant takes a queue fix only if another model is seen to review it.
+  await review({ id: fix.id, head }, 'APPROVED', 'gpt-5.4-mini');
   await settle(repo);
   const landed = await entriesOf(repo);
   assert.equal(landed.get(fix.id)?.state, 'landed', landed.get(fix.id)?.reason);

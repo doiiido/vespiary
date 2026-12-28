@@ -150,9 +150,10 @@ const releaseGit = async (runtime, item) => {
  * @param {Record<string,unknown>} metadata - Completion evidence */
 const recordMetadata = (item, status, metadata) => {
   const reported = mainModel(status.usage);
+  // Usage names the selected model when the agent reports none.
+  metadata.reportedModel = status.reportedModel ?? undefined;
   if (hunkJob(item.state.job)) {
-    // Usage names the selected model when the agent reports none.
-    metadata.repairModel = status.reportedModel ?? undefined;
+    metadata.repairModel = metadata.reportedModel;
   }
   item.state.model = reported ?? item.state.model;
   metadata.model = item.state.model;

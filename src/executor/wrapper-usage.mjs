@@ -90,6 +90,18 @@ export const collectJobOutput = async (run, runChildren) => {
   return { ended, output: run.mask.maskRecord(output) };
 };
 
+/** Claude also reports the small model that serves its own helpers.
+ * @param {string} parser - Agent output format
+ * @param {CollectedOutput['usage']} usage - Usage by model
+ * @returns {string|null} The only model that can have written the answer */
+const authorModel = (parser, usage) => {
+  const authors =
+    parser === 'claude' && usage.length > 1
+      ? usage.filter(entry => !entry.model?.includes('haiku'))
+      : usage;
+  return authors.length === 1 ? mainModel(authors) : null;
+};
+
 /**
  * The status the daemon reads: how the agent ended, why, and what it produced.
  *
@@ -140,7 +152,7 @@ export const describeExit = (
       : null,
     isError: output.isError || Boolean(exit.configurationError),
     sessionId: output.sessionId,
-    reportedModel: output.usage.length === 1 ? mainModel(output.usage) : null,
+    reportedModel: authorModel(run.spec.parser, output.usage),
     usage: output.usage.map(entry => ({
       ...entry,
       model: entry.model ?? run.spec.model,

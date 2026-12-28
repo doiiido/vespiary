@@ -146,7 +146,11 @@ for (const [cause, policy, replies] of /** @type {const} */ ([
   ['a review without a verdict', {}, { verdict: 'I cannot tell' }],
   [
     'agents without a usable answer',
-    { checks: [['npm', 'test']], maxRepairAttempts: 1 },
+    {
+      checks: [['npm', 'test']],
+      maxRepairAttempts: 1,
+      repairModels: ['claude', 'codex'],
+    },
     {},
   ],
 ])) {

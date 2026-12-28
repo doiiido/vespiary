@@ -241,6 +241,7 @@ export function completionOutcome(row, result) {
     'diffStat',
     'reviewFiles',
     'repairModel',
+    'reportedModel',
     'pushed',
     'committed',
     'pullRequest',

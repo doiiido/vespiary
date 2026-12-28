@@ -16,7 +16,7 @@ import { failureText } from './summary.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane,QueuePosition} from './types.d.ts' */
-/** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'>} Rules */
+/** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'> & {checks: readonly unknown[]}} Rules */
 
 /** Give a standing approval, which counts from now on.
  * @param {ModuleContext} ctx - Daemon
@@ -55,6 +55,14 @@ function carried(lane, { range, repairs, ...entry }) {
   );
 }
 
+/** Only checks can tell whether what a queue fix wrote works, and only usage
+ * whether another model reviewed it.
+ * @param {Entry} entry - Work that would land
+ * @param {Rules} policy - Queue requirements
+ * @returns {boolean} Whether a person has to look at it */
+const unconfirmed = ({ mergeFix }, { checks }) =>
+  Boolean(mergeFix && (mergeFix !== 'independent' || !checks.length));
+
 /** Who allows an entry to land. A standing grant must cover the entry and all
  * that lands with it. A waived review leaves a changed patch to the owner.
  * @param {Lane} lane - Current queue and grant
@@ -69,13 +77,15 @@ export function approver(lane, entry, now, policy) {
   }
   const { grant } = lane;
   const parts = [entry, ...carried(lane, entry)];
-  const repaired = repair || parts.some(({ gate }) => gate?.of);
+  const repaired =
+    repair || parts.some(({ gate, mergeFix }) => gate?.of || mergeFix);
   if (
     !grant ||
     grant.until <= now ||
     (entry.unproven && entry.unproven === candidate) ||
     policy.approvalMode !== 'standing' ||
     (repair && !vetted(repair, candidate)) ||
+    parts.some(part => unconfirmed(part, policy)) ||
     (!policy.autoLandAfterRepair && repaired)
   ) {
     return;

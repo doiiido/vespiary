@@ -169,9 +169,22 @@ for (const [
     const replay = { files: ['a'], intent: 'both', hunks: [hunk] };
     await finish('INTEGRATED', { baseCommit: moved, committed: false, replay });
     const start = await step();
+    if (scenario === 'equivalent tags') {
+      // Neither model could ever pass the review, so none is asked.
+      assert.equal(start.state, 'failed', start.reason);
+      assert.match(String(start.reason), /eligible review model/);
+      return;
+    }
     assert.ok(start.repair?.active, start.reason);
     await finish('["one two"]', writer);
     const applying = await step();
+    if (applying.repair?.attempts[0]?.status === 'invalid') {
+      // The next model is asked instead of reviewing an unconfirmed answer.
+      assert.equal(allowed, false);
+      assert.equal(applying.repair.attempts.length, 2, applying.reason);
+      assert.equal(vetted(applying.repair, head), false);
+      return;
+    }
     assert.ok(applying.integration, applying.reason);
     await finish('INTEGRATED', {
       baseCommit: moved,
@@ -199,8 +212,8 @@ for (const [
       entry = await step();
       assert.equal(entry.state, 'landing', entry.reason);
     } else {
-      assert.equal(entry.state, 'failed', entry.reason);
-      assert.match(String(entry.reason), /model|worker/i);
+      assert.equal(entry.repair?.approved, undefined, entry.reason);
+      assert.deepEqual(entry.repair?.unfit, [repairModels[1]], entry.reason);
     }
     assert.ok(entry.repair);
     assert.equal(vetted(entry.repair, head), allowed);
@@ -220,6 +233,15 @@ for (const [
   });
 }
 
+/** @param {string} scenario - Expected outcome
+ * @returns {string[]} Repair models of the project */
+function ladder(scenario) {
+  if (scenario.endsWith('timeout')) {
+    return ['claude', 'codex:gpt-5.4-mini', 'codex:gpt-5.4'];
+  }
+  return scenario === 'limited' ? ['codex:mini', 'codex'] : ['claude', 'codex'];
+}
+
 /** @param {TestServices} t - Test clock and services
  * @param {Awaited<ReturnType<typeof setup>>} repo - Active train
  * @param {string} scenario - Expected outcome
@@ -228,12 +250,6 @@ async function reviewRepair(t, { step, finish }, scenario) {
   const timeout = scenario.endsWith('timeout');
   if (scenario !== 'manual') {
     const reviewing = await step();
-    if (scenario === 'limited') {
-      assert.equal(reviewing.state, 'failed');
-      assert.match(String(reviewing.reason), /review model/);
-      assert.equal(reviewing.repair?.review, undefined);
-      return false;
-    }
     assert.ok(reviewing.repair?.review, reviewing.reason);
     const reviewer = await t.services.jobs.get(reviewing.repair.review);
     assert.equal(reviewer.provider, timeout ? 'codex' : 'claude');
@@ -269,11 +285,7 @@ for (const scenario of [
   it(`verifies hunk workers and queue policy (${scenario})`, async () => {
     await using t = await createTestServices();
     const timeout = scenario.endsWith('timeout');
-    let repairModels =
-      scenario === 'limited' ? ['codex:mini', 'codex'] : ['claude', 'codex'];
-    if (timeout) {
-      repairModels = ['claude', 'codex:gpt-5.4-mini', 'codex:gpt-5.4'];
-    }
+    const repairModels = ladder(scenario);
     const repo = await setup(t, {
       checks: [['npm', 'test']],
       repairModels,
@@ -305,6 +317,13 @@ for (const scenario of [
     const replay = { files: ['a'], intent: 'both', hunks: [hunk] };
     await finish('INTEGRATED', { baseCommit: base, committed: false, replay });
     const start = await step();
+    if (scenario === 'limited') {
+      // Neither model could be told apart from the other, so none is asked.
+      assert.equal(start.state, 'failed', start.reason);
+      assert.match(String(start.reason), /review model/);
+      assert.equal(start.repair?.active, undefined);
+      return;
+    }
     assert.ok(start.repair?.active, start.reason);
     const worker = await t.services.jobs.get(start.repair.active);
     assert.equal(worker.mode, 'ro');
@@ -421,6 +440,7 @@ it('limits standing grants to vetted repairs', () => {
   const policy = /** @type {const} */ ({
     approvalMode: 'standing',
     autoLandAfterRepair: true,
+    checks: [['npm', 'test']],
   });
   const strict = { ...policy, autoLandAfterRepair: false };
   const lane = {

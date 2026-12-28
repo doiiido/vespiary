@@ -82,6 +82,10 @@ export type Entry = {
   direct?: boolean;
   stackedOn?: string;
   repair?: Repair;
+  /** Set on work of a fix job that the queue started for a failed entry. */
+  mergeFix?: 'independent' | 'unconfirmed';
+  /** Failed conflict repair attempts of earlier builds of this entry. */
+  repairSpent?: number;
   range?: { bases: string[]; base?: string };
   unverified?: string;
   netRange?: boolean;
@@ -141,6 +145,9 @@ export type Repair = {
   reviewer?: string;
   first?: Hunk[];
   feedback?: string;
+  spent?: number;
+  /** Models that failed to review this result. */
+  unfit?: string[];
   reviewIdentity?: string;
   reviewModel?: string;
   approved?: string;

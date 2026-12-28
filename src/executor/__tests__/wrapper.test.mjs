@@ -48,6 +48,18 @@ const UNNAMED_STREAM = [
   .map(line => JSON.stringify(line))
   .join('\n');
 
+/** A run in which a helper model of the CLI reports usage of its own. */
+const HELPED_STREAM = JSON.stringify({
+  type: 'result',
+  subtype: 'success',
+  is_error: false,
+  result: 'Done.',
+  modelUsage: {
+    'claude-haiku-4-5': { inputTokens: 5, outputTokens: 2 },
+    'claude-sonnet-5': { inputTokens: 10, outputTokens: 40 },
+  },
+});
+
 it('preserves the shared commit message while clearing scratch', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-message-'));
   const message = join(dir.path, 'commit-message');
@@ -590,11 +602,15 @@ for (const [role, kind, named] of /** @type {const} */ ([
   ['writer', 'agent', false],
   ['reviewer', 'review', true],
   ['reviewer', 'review', false],
+  ['helped writer', 'agent', true],
 ])) {
   it(`records the hunk ${role} model only when usage names it (${named})`, async t => {
     const h = await createExecutorHarness();
     if (!named) {
       await writeFile(h.linesFile, UNNAMED_STREAM);
+    }
+    if (role === 'helped writer') {
+      await writeFile(h.linesFile, HELPED_STREAM);
     }
     const executor = h.executor();
     cleanupExecutors(t, h, executor);

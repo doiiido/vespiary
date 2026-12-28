@@ -12,6 +12,7 @@ import {
   passing,
 } from './failure-cause.mjs';
 import { digest } from './policy.mjs';
+import { failedAttempts } from './repair-policy.mjs';
 import { failureText } from './summary.mjs';
 
 /** @import { QueueWork } from './land.mjs' */
@@ -34,6 +35,7 @@ function schedule(lane, e, now, { cause, reason, count, limit, delay }) {
     rebases: e.rebases,
     credentials: e.credentials,
     transportRetries: e.transportRetries,
+    repairSpent: failedAttempts(e.repair) ?? e.repairSpent,
     cause,
     reason,
     attempt: count + 1,

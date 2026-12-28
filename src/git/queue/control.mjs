@@ -19,6 +19,7 @@ import {
 import { addReviewed, forgetRemoval } from './enrollment-commands.mjs';
 import { rejectDuplicate } from './equivalence.mjs';
 import { changeFailed, coversFailed } from './failed-entries.mjs';
+import { fixLineage } from './fix-lineage.mjs';
 import { assertApprover, ownApproval } from './landing-approval.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { grantStanding } from './standing-grant.mjs';
@@ -149,7 +150,7 @@ async function fix(ctx, lane, job, { actor, project }) {
       prompt: fixPrompt(e, { job, base: lane.base, branch }),
       ...(review.fix ?? { provider: providerId.parse(provider), model }),
       priority: job.priority,
-      metadata: { queueRepair: true },
+      metadata: { queueRepair: true, mergeFix: e.id },
       mode: 'rw',
       // It has to see what the target changed.
       baseRef: lane.base,
@@ -196,7 +197,9 @@ export async function control(ctx, input, actor, owner) {
     }
     const named = { id: job.id, author: job.createdBy, requester: actor };
     const people = await contributors(ctx, lane, named);
-    addReviewed(entries, job, review, { ...input, requester: actor, people });
+    const mergeFix = await fixLineage(ctx.services.jobs.get, job, review);
+    const added = { ...input, requester: actor, people, mergeFix };
+    addReviewed(entries, job, review, added);
     await rejectDuplicate(ctx, p, lane, job);
   } else {
     if (action === 'retry') {

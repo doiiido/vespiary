@@ -494,7 +494,11 @@ it('reads an answered request without options as turned down, unless it expired'
       /** @type {Parameters<typeof holdGranted>[2]} */ (
         /** @type {unknown} */ (work)
       ),
-      { approvalMode: 'standing', autoLandAfterRepair: true }
+      {
+        approvalMode: 'standing',
+        autoLandAfterRepair: true,
+        checks: [['npm', 'test']],
+      }
     );
     assert.equal(waits, held, state);
   }

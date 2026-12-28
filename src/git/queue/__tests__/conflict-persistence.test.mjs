@@ -111,6 +111,7 @@ for (const parked of [false, true]) {
     }
     const fix = await repo.jobs.get(String(found?.fix));
     assert.equal(fix.metadata.queueRepair, true);
+    assert.equal(fix.metadata.mergeFix, id);
     assert.equal(fix.baseRef, 'main');
     assert.match(
       fix.prompt,

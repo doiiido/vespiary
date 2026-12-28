@@ -469,9 +469,14 @@ If the whole result is refused, the next attempt starts again from the first con
 If no model could run at all, the queue tries again shortly. The queue picks the first distinct review model
 from the same list, skipping unavailable workers. Include at least two independent
 models for agent repairs. Each writer and reviewer must report a single model in
-usage that matches the selection. A model that Vespiary fills in for cost records does
-not count, and Grok reports none, so a Grok repair needs your decision. The queue
-recognizes versioned Claude, Codex and Grok models in its catalogue. Claude family aliases count with their releases.
+usage that matches the selection, apart from the Haiku helper of Claude Code. A model
+that Vespiary fills in for cost records does not count. While lightweight review is on,
+the queue skips listed models that could never pass it, such as Ollama, opencode,
+Copilot and Grok ones. An answer whose model usage does not confirm goes to the next
+model, and a reviewer that fails or is not confirmed is replaced by another. Failed
+attempts still count after a rebuild on a moved target. The queue
+recognizes versioned Claude and Codex models in its catalogue. Claude family aliases count
+with their releases.
 Local tags such as Ollama's `latest` and `8b` can name the same model. Without a
 runtime digest they cannot prove independence. If the queue cannot verify the
 models, select supported models that report usage and retry integration.
@@ -496,6 +501,10 @@ the target and the candidate as usual. The audit links the original review to th
 equivalent patches without conflicts and to the exact commit the lightweight review
 approved. With that review disabled, conflict repairs need a decision. Set `autoLandAfterRepair` to false to
 require one for every repair.
+
+A standing grant takes the result of a queue fix job, or of its later rounds, only if
+`autoLandAfterRepair` is on, the project has `checks` and usage shows that the reviewer
+ran another model than each job that wrote it. Otherwise a person decides.
 Per-entry authorization always requires a fresh decision for the tested pair.
 
 Open **Conflict in N files** or **Conflict repair** on a row for the diff or pending hunks,
