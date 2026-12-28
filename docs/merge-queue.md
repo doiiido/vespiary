@@ -177,8 +177,15 @@ to it in **History**. This happens without a removal request. The replacement st
 checks and landing authorization. Matching titles or a job's claim to be a rerun are insufficient.
 The replacement also covers the older reviewed range only when its review starts at
 the exact head approved before it and that approval has neither expired nor been revoked.
+Removing an entry stops it from landing on its own. A fix that continues that exact job
+and commit can still use its approval while the queue has the record. When it does,
+the fix inherits the removed entry's prerequisites and follows any replacements they
+received while it was out of the queue. Jobs that depended on the removed
+entry now wait for the fix. With `keep`, the approved commits can land together even if
+the earlier one never reached the target.
 Commits between two reviews never join the range. The queue checks those approvals again
-right before the push.
+right before the push. Even if jobs enter the queue out of creation order, the queue
+keeps their replacement history and honors an earlier **Keep parked** decision.
 
 Dependencies must already be queued and must land first. If the reviewed head
 contains the base, the reviewed range starts at or below it and any required
