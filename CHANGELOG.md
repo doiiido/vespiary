@@ -4,6 +4,9 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
+  commits with copy controls, and the footer offers **Close** when nothing would be deleted.
+
 ## 0.1.2 (2026-12-28)
 
 Fewer stuck merge queues, fewer approvals and fewer chat messages.
