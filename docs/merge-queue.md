@@ -454,15 +454,23 @@ with a second name (hard links). It puts a new file with the same mode in place 
 An empty model list inherits `swarm.mergeQueue.repair.models`. Otherwise the default
 order starts with a configured local Ollama worker, then inexpensive Codex and Claude
 models with available accounts, then the original worker. Each distinct target gets
-one attempt, up to four by default. Set an explicit order to control cost and disclosure.
+one attempt, up to four by default. The queue picks the first distinct review model
+from the same list, skipping unavailable workers. Include at least two independent
+models for agent repairs. Each writer and reviewer must report a single model in
+usage that matches the selection. The queue recognizes versioned Claude, Codex
+and Grok models in its catalogue. Claude family aliases count with their releases.
+Local tags such as Ollama's `latest` and `8b` can name the same model. Without a
+runtime digest they cannot prove independence. If the queue cannot verify the
+models, select supported models that report usage and retry integration.
+Set an explicit order to control cost and disclosure.
 
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
 lines, commit messages and a diff summary. The executor accepts ordered replacements
 only inside conflict boundaries. It rejects a replacement that restores a line the
 target removed or that belongs to an unlanded parent. Each worker has up to three minutes to
-start and to answer, then the next model takes over. The lightweight review waits for a free slot
-as long as it takes. Replies over 16,000 characters or 4,096 reported output tokens fail
-verification.
+start and to answer, then the next model takes over. If the lightweight reviewer waits more
+than 15 minutes for a slot, check model availability and retry integration.
+Replies over 16,000 characters or 4,096 reported output tokens fail verification.
 
 For a rebase the queue compares every commit as well as the complete result, because each
 commit lands. Unless lightweight review is disabled, a result that differs or had a conflict
@@ -471,8 +479,8 @@ later changes of the target and the result for each of these files. Configured c
 the target and the candidate as usual. The audit links the original review to the tested SHA.
 
 `autoLandAfterRepair` allows an existing standing grant to apply by default to
-equivalent patches and to the exact commit the lightweight review approved. With that
-review disabled, other repairs need a decision. Set `autoLandAfterRepair` to false to
+equivalent patches without conflicts and to the exact commit the lightweight review
+approved. With that review disabled, conflict repairs need a decision. Set `autoLandAfterRepair` to false to
 require one for every repair.
 Per-entry authorization always requires a fresh decision for the tested pair.
 

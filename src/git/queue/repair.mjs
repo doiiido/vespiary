@@ -12,7 +12,15 @@ import {
   REPAIR_REVIEW_RULE,
 } from './constants.mjs';
 import { trainKey } from './lease.mjs';
-import { fingerprint, targets } from './repair-policy.mjs';
+import {
+  fingerprint,
+  repairWorker,
+  requireReviewer,
+  recordApproval,
+  reportedModel,
+  targets,
+  vetted,
+} from './repair-policy.mjs';
 import { landingMethod } from './reviewed-range.mjs';
 
 /** @import { RepairRequest, Repair, Entry } from './types.d.ts' */
@@ -40,9 +48,7 @@ export async function assertPolicy(ctx, e, policy, landing = false) {
       r.verified.head !== e.candidate ||
       r.verified.base !== e.base ||
       r.verified.parent !== e.review ||
-      (!r.report.equivalent &&
-        policy.requireLightweightReview &&
-        r.approved !== e.candidate))
+      (policy.requireLightweightReview && !vetted(r, e.candidate)))
   ) {
     throw conflict('Missing repair verification');
   }
@@ -82,6 +88,7 @@ const dispatch = async ({ ctx, e, source }, r, target, review) => {
   r.active = job.id;
   if (review) {
     r.review = job.id;
+    r.reviewer = target;
     r.stage = 'reviewing';
   } else {
     r.attempts.push({
@@ -104,6 +111,9 @@ export async function retryRepair(request, reason) {
     throw conflict(reason);
   }
   delete r.review;
+  delete r.reviewer;
+  delete r.reviewIdentity;
+  delete r.reviewModel;
   delete r.approved;
   delete r.verified;
   delete e.checks;
@@ -149,18 +159,7 @@ const refusal = ({ report }, { valid, text }) =>
  */
 export async function response(request, job, integration) {
   const { ctx, e } = request;
-  const r = e.repair;
-  if (
-    !r ||
-    r.active !== job.id ||
-    job.parentId !== e.id ||
-    job.createdBy !== MERGE_QUEUE_ACTOR.by ||
-    job.mode !== 'ro' ||
-    job.metadata.repairPolicy !== r.policy ||
-    !job.metadata.hunkOnly
-  ) {
-    throw conflict('Invalid repair worker');
-  }
+  const { repair: r, target } = repairWorker(e, job);
   delete r.active;
   const raw = await ctx.services.jobs.readResult(job.id);
   const text = (raw ?? job.resultSummary ?? '').trim();
@@ -171,12 +170,12 @@ export async function response(request, job, integration) {
     usage.outputTokens <= 4096;
   if (r.review === job.id) {
     if (valid && text === 'APPROVED') {
-      r.approved = integration.metadata.commit;
+      recordApproval(r, job, target, integration.metadata.commit);
       return;
     }
     return retryRepair(request, refusal(r, { valid, text }));
   }
-  return replacements(request, job, r, { valid, usage, text });
+  return replacements(request, job, r, { valid, usage, text, target });
 }
 
 /** Older nodes report a replay without a commit as a success.
@@ -271,28 +270,31 @@ export async function verifyRepair(ctx, e) {
     reason: r.report.equivalent ? 'equivalent patch' : reviewReason,
   };
   r.stage = 'verified';
+  const { review, reviewIdentity, reviewModel } = r;
   await ctx.services.audit.record({
     actor: MERGE_QUEUE_ACTOR.by,
     via: MERGE_QUEUE_ACTOR.by,
     action: 'merge.approval',
     target: e.id,
-    data: { ...r.verified, review: r.review },
+    data: { ...r.verified, review, reviewIdentity, reviewModel },
   });
 }
 
 /** @param {RepairRequest} request - Queue context
  * @param {Job} job - Worker
  * @param {Repair} r - Attempt state
- * @param {{valid:boolean,usage:{inputTokens:number,outputTokens:number},text:string}} result - Bounded response
+ * @param {{valid:boolean,target:string,usage:{inputTokens:number,outputTokens:number},text:string}} result - Bounded response
  * @returns {Promise<void | string[]>}
  * Valid replacements with any saved prefix, or the result of retrying repair.
  */
-async function replacements(request, job, r, { valid, usage, text }) {
+async function replacements(request, job, r, { valid, usage, text, target }) {
   const { ctx, e } = request;
   const attempt = r.attempts.at(-1);
   if (!attempt || attempt.id !== job.id || !r.pending) {
     throw conflict('Missing repair attempt');
   }
+  attempt.effective = target;
+  attempt.reported = reportedModel(job);
   attempt.tokens = usage.inputTokens + usage.outputTokens;
   attempt.duration =
     (job.finishedAt ?? ctx.clock.now()) - (job.startedAt ?? job.createdAt);
@@ -308,6 +310,9 @@ async function replacements(request, job, r, { valid, usage, text }) {
     answers = undefined;
   }
   attempt.status = answers ? 'proposed' : 'invalid';
+  if (job.state !== 'succeeded') {
+    attempt.status = 'unavailable';
+  }
   await ctx.services.audit.record({
     actor: MERGE_QUEUE_ACTOR.by,
     via: MERGE_QUEUE_ACTOR.by,
@@ -409,18 +414,11 @@ async function reviewPatch(request, r, job) {
   const { report } = r;
   const { policy } = request;
   const m = job.metadata;
-  // An older node sends no comparison for a result that it found equal. The
-  // leader still compares that result before the push.
-  const reviewable = report.comparison || !report.equivalent;
-  if (
-    reviewable &&
-    policy.requireLightweightReview &&
-    (!r.approved || r.approved !== m.commit)
-  ) {
+  if (policy.requireLightweightReview && !vetted(r, m.commit)) {
     if (!report.comparison || !m.commit) {
       throw conflict('Missing comparison for review');
     }
-    await dispatch(request, r, r.attempts.at(-1)?.target ?? r.models[0], true);
+    await dispatch(request, r, requireReviewer(r), true);
     return true;
   }
   r.stage = 'checking';
