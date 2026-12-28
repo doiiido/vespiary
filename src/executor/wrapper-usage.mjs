@@ -90,16 +90,27 @@ export const collectJobOutput = async (run, runChildren) => {
   return { ended, output: run.mask.maskRecord(output) };
 };
 
-/** Claude also reports the small model that serves its own helpers.
- * @param {string} parser - Agent output format
+/** Claude selections that name a release or family other than Haiku. */
+const NOT_HAIKU = /^(?:claude-)?(?:sonnet|opus|fable)(?![a-z])/;
+
+/** Claude also reports the small model that serves its own helpers. It can
+ * only be set aside where the job names another model, which wrote the answer.
+ * @param {WrapperRun['spec']} spec - Launch
  * @param {CollectedOutput['usage']} usage - Usage by model
  * @returns {string|null} The only model that can have written the answer */
-const authorModel = (parser, usage) => {
+const authorModel = ({ parser, model }, usage) => {
   const authors =
-    parser === 'claude' && usage.length > 1
+    parser === 'claude' && NOT_HAIKU.test(model ?? '')
       ? usage.filter(entry => !entry.model?.includes('haiku'))
       : usage;
   return authors.length === 1 ? mainModel(authors) : null;
+};
+
+/** @param {CollectedOutput['usage']} usage - Usage by model
+ * @returns {string[]|undefined} Every model of the run, if all are named */
+const usedModels = usage => {
+  const names = usage.flatMap(entry => entry.model ?? []);
+  return names.length === usage.length ? names : undefined;
 };
 
 /**
@@ -152,7 +163,8 @@ export const describeExit = (
       : null,
     isError: output.isError || Boolean(exit.configurationError),
     sessionId: output.sessionId,
-    reportedModel: authorModel(run.spec.parser, output.usage),
+    reportedModel: authorModel(run.spec, output.usage),
+    reportedModels: usedModels(output.usage),
     usage: output.usage.map(entry => ({
       ...entry,
       model: entry.model ?? run.spec.model,

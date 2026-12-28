@@ -2,7 +2,13 @@ import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 
-import { covers, distinct, execution, identity } from './model-identity.mjs';
+import {
+  covers,
+  distinct,
+  execution,
+  identity,
+  releases,
+} from './model-identity.mjs';
 import { digest } from './policy.mjs';
 
 /** @import {Entry,Repair} from './types.d.ts' */
@@ -216,14 +222,15 @@ export const failedAttempts = r =>
       .length;
 
 /** An unverified writer would leave nobody to review its answer.
- * @param {{target:string,effective?:string,reported?:string}} attempt - Answer
+ * @param {{target:string,effective?:string,reported?:string,models?:string[]}} attempt - Answer
  * @returns {boolean} Whether usage confirms who wrote it */
-export const confirmed = ({ target, effective, reported }) =>
+export const confirmed = ({ target, effective, reported, models }) =>
   Boolean(
     identity(target) &&
     effective &&
     matches(target, effective) &&
-    execution(effective, reported)
+    execution(effective, reported) &&
+    releases(effective, models).every(Boolean)
   );
 
 /** @param {Repair} repair - Current replay
@@ -285,7 +292,9 @@ export function reviewTarget(
           return false;
         }
         const release = execution(selected, writer.reported);
-        return release && release !== actual && !covers(choice, release);
+        return [release, ...releases(selected, writer.models)].every(
+          used => used && used !== actual && !covers(choice, used)
+        );
       })
     );
   });

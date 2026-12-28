@@ -249,6 +249,9 @@ async function replacements(request, job, r, { valid, usage, text, target }) {
   }
   attempt.effective = target;
   attempt.reported = reportedModel(job);
+  attempt.models = /** @type {string[]|undefined} */ (
+    job.metadata.reportedModels
+  );
   attempt.tokens = usage.inputTokens + usage.outputTokens;
   attempt.duration =
     (job.finishedAt ?? ctx.clock.now()) - (job.startedAt ?? job.createdAt);

@@ -3,10 +3,17 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
+import { describeExit } from '../../../executor/wrapper-usage.mjs';
 import { control } from '../control.mjs';
+import { fixLineage } from '../fix-lineage.mjs';
 import { lanes } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
-import { failedAttempts, nextTarget, writers } from '../repair-policy.mjs';
+import {
+  failedAttempts,
+  nextTarget,
+  reviewTarget,
+  writers,
+} from '../repair-policy.mjs';
 import { requeue } from '../retry.mjs';
 import { lab } from './queue-lab.mjs';
 import { workers } from './repair-lab.mjs';
@@ -203,4 +210,167 @@ it('counts failed repair attempts across rebuilds on a moved target', () => {
   requeue(work, policy, 0);
   assert.equal(lane.entries[0].repairSpent, 3);
   assert.equal(nextTarget({ ...repair, attempts: [], spent: 3 }, 3), undefined);
+});
+
+it('leaves a fix that was run again to a person', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, { ...standing, checks });
+  const start = await repo.commit('start', { 'one.mjs': 'one\n' });
+  await repo.publish('HEAD');
+  await control(
+    repo.ctx,
+    { action: 'grant', id: repo.p.id },
+    'person:operator',
+    true
+  );
+  const original = await repo.submit(start);
+  await repo.commit('first fix', { 'two.mjs': 'first fix\n' });
+  const first = await repo.submit(start, original.id, {
+    mergeFix: original.id,
+    writtenBy: written,
+  });
+  await repo.commit('rerun', { 'three.mjs': 'x\n' });
+  const again = await repo.submit(start, original.id, {
+    rerunOf: first.id,
+    writtenBy: other,
+  });
+  // The model of the first fix reviews what it wrote.
+  await repo.review(again, 'APPROVED', written);
+  const entry = await settle(repo, again.id);
+  assert.equal(entry.mergeFix, 'unconfirmed');
+  assert.notEqual(entry.state, 'landed', entry.reason);
+});
+
+/** @param {object} fields - What differs
+ * @returns {Parameters<typeof fixLineage>[1]} A Codex job */
+const codexJob = fields =>
+  /** @type {Parameters<typeof fixLineage>[1]} */ (
+    /** @type {unknown} */ ({ id: 'j', provider: 'codex', ...fields })
+  );
+
+for (const [scenario, change, expected] of /** @type {const} */ ([
+  ['one run', {}, 'independent'],
+  ['two runs', { mergeRuns: 2 }, 'unconfirmed'],
+  ['no counted run', { mergeRuns: undefined }, 'unconfirmed'],
+  ['a retry', { retryOf: 'j_before' }, 'unconfirmed'],
+  [
+    'a helper that is the reviewer',
+    { reportedModels: [written, other] },
+    'unconfirmed',
+  ],
+  ['an unknown helper', { reportedModels: [written, 'x'] }, 'unconfirmed'],
+  ['unnamed usage', { reportedModels: undefined }, 'unconfirmed'],
+  ['a model nobody selected', { selected: 'gpt-5.4-mini' }, 'unconfirmed'],
+])) {
+  it(`confirms the writers of a queue fix: ${scenario}`, async () => {
+    const { selected, ...metadata } = /** @type {Record<string,unknown>} */ (
+      change
+    );
+    const work = codexJob({
+      model: selected,
+      metadata: {
+        mergeFix: 'j_failed',
+        mergeRuns: 1,
+        reportedModel: written,
+        reportedModels: [written],
+        ...metadata,
+      },
+    });
+    const review = codexJob({ metadata: { reportedModel: other } });
+    const found = await fixLineage(async () => work, work, review);
+    assert.equal(found, expected);
+  });
+}
+
+it('counts every run of a queue fix, whether it spends an attempt or not', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, {});
+  const queued = await repo.queue.enqueue(
+    {
+      project: repo.p.id,
+      title: 'fix',
+      prompt: 'edit',
+      metadata: { mergeFix: 'j_failed', mergeRuns: -5 },
+    },
+    { by: 'owner' }
+  );
+  const first = await repo.queue.lease({ nodeId: 'node' });
+  assert.equal(first?.metadata.mergeRuns, 1);
+  await repo.queue.fail(queued.id, first.leaseToken, {
+    error: 'stopped',
+    retryable: false,
+  });
+  await repo.queue.retry(queued.id, { by: 'owner' });
+  const again = await repo.queue.lease({ nodeId: 'node' });
+  assert.equal(again?.metadata.mergeRuns, 2);
+});
+
+/** @param {string|undefined} model - Selection of the job
+ * @param {string[]} used - Models in its usage
+ * @returns {ReturnType<typeof describeExit>} Status of a Claude run */
+const claudeRun = (model, used) =>
+  describeExit(
+    /** @type {Parameters<typeof describeExit>[0]} */ (
+      /** @type {unknown} */ ({
+        spec: {
+          attempt: 1,
+          parser: 'claude',
+          command: 'node',
+          cwd: '/',
+          model,
+        },
+        mask: { mask: (/** @type {string} */ text) => text },
+        env: {},
+      })
+    ),
+    /** @type {Parameters<typeof describeExit>[1]} */ (
+      /** @type {unknown} */ ({
+        exit: { code: 0, signal: null },
+        setupError: null,
+        reason: 'exit',
+      })
+    ),
+    /** @type {Parameters<typeof describeExit>[2]} */ (
+      /** @type {unknown} */ ({
+        usage: used.map((name, index) => ({
+          model: name,
+          outputTokens: index ? 40 : 9000,
+        })),
+        isError: false,
+        lastError: null,
+        sessionId: null,
+      })
+    )
+  );
+
+it('sets a Haiku helper aside only where another model was selected', () => {
+  const used = ['claude-haiku-4-5', 'claude-sonnet-4-6'];
+  for (const selected of [undefined, 'claude-haiku-4-5', 'haiku', 'opusplan']) {
+    assert.equal(claudeRun(selected, used).reportedModel, null, selected);
+  }
+  const helped = claudeRun('sonnet', used.toReversed());
+  assert.equal(helped.reportedModel, 'claude-sonnet-4-6');
+  assert.deepEqual(helped.reportedModels, used.toReversed());
+});
+
+it('does not let a model of the writing run review a repair', () => {
+  const repair = {
+    policy: '',
+    stage: '',
+    report: { files: [], intent: '', hunks: [] },
+    models: ['claude:haiku', 'claude:opus'],
+    attempts: [
+      {
+        target: 'claude:sonnet',
+        effective: 'claude:sonnet',
+        reported: 'claude-sonnet-4-6',
+        models: ['claude-sonnet-4-6', 'claude-haiku-4-5'],
+        id: 'worker',
+        status: 'proposed',
+        tokens: 1,
+        duration: 1,
+      },
+    ],
+  };
+  assert.equal(reviewTarget(repair), 'claude:opus');
 });

@@ -469,8 +469,9 @@ If the whole result is refused, the next attempt starts again from the first con
 If no model could run at all, the queue tries again shortly. The queue picks the first distinct review model
 from the same list, skipping unavailable workers. Include at least two independent
 models for agent repairs. Each writer and reviewer must report a single model in
-usage that matches the selection, apart from the Haiku helper of Claude Code. A model
-that Vespiary fills in for cost records does not count. While lightweight review is on,
+usage that matches the selection. The Haiku helper of Claude Code is set aside only
+where the selection names a Sonnet, Opus or Fable model, and the reviewer must still
+differ from it. A model that Vespiary fills in for cost records does not count. While lightweight review is on,
 the queue skips listed models that could never pass it, such as Ollama, opencode,
 Copilot and Grok ones. An answer whose model usage does not confirm goes to the next
 model, and a reviewer that fails or is not confirmed is replaced by another. Failed
@@ -504,7 +505,8 @@ require one for every repair.
 
 A standing grant takes the result of a queue fix job, or of its later rounds, only if
 `autoLandAfterRepair` is on, the project has `checks` and usage shows that the reviewer
-ran another model than each job that wrote it. Otherwise a person decides.
+ran another model than each job that wrote it. A job that ran more than once, was
+retried or was run again is not confirmed. Otherwise a person decides.
 Per-entry authorization always requires a fresh decision for the tested pair.
 
 Open **Conflict in N files** or **Conflict repair** on a row for the diff or pending hunks,

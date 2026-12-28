@@ -10,7 +10,8 @@ All notable changes to Vespiary are listed here.
   conflict that repair gives up on gets one fix job with its own review. Set
   `parkStoppedConflicts` to keep such entries for an owner. Under a standing grant, such a fix
   lands only with checks, `autoLandAfterRepair` on and a reviewer that usage shows to be another
-  model. Repair skips models that could never pass the lightweight review. The queue's fix and check repair
+  model. A fix that ran again needs a decision. Repair skips models that could never pass
+  the lightweight review. The queue's fix and check repair
   agents no longer wait behind other jobs. Update all nodes, as an older node sends repair
   models less context.
 - The merge queue selects a separate model for conflict review. Include at least two models

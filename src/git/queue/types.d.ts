@@ -125,6 +125,8 @@ export type Lane = {
 export type Attempt = {
   effective?: string;
   reported?: string;
+  /** Every model in the writer's usage. */
+  models?: string[];
   target: string;
   id: string;
   status: string;

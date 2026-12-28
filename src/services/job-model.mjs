@@ -242,6 +242,7 @@ export function completionOutcome(row, result) {
     'reviewFiles',
     'repairModel',
     'reportedModel',
+    'reportedModels',
     'pushed',
     'committed',
     'pullRequest',

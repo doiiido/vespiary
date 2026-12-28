@@ -54,3 +54,13 @@ export function covers(choice, other) {
  * @param {string} b - Canonical selection or release
  * @returns {boolean} Whether no default, family or exact name joins them */
 export const distinct = (a, b) => !covers(a, b) && !covers(b, a);
+
+/** @param {string} selected - Node selection
+ * @param {unknown} names - Every model that the usage names
+ * @returns {(string|undefined)[]} Their releases, undefined where unknown */
+export const releases = (selected, names) => {
+  const [provider] = selected.split(':');
+  return (Array.isArray(names) ? names : []).map(name =>
+    execution(String(provider), String(name))
+  );
+};

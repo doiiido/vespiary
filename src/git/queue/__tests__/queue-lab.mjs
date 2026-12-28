@@ -343,6 +343,7 @@ export async function lab(t, policy) {
       pushed: true,
       mergeBranch: branch,
       reportedModel: metadata?.writtenBy,
+      reportedModels: metadata?.writtenBy ? [metadata.writtenBy] : undefined,
     });
     return { id: job.id, head };
   };

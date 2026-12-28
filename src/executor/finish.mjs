@@ -152,6 +152,7 @@ const recordMetadata = (item, status, metadata) => {
   const reported = mainModel(status.usage);
   // Usage names the selected model when the agent reports none.
   metadata.reportedModel = status.reportedModel ?? undefined;
+  metadata.reportedModels = status.reportedModels;
   if (hunkJob(item.state.job)) {
     metadata.repairModel = metadata.reportedModel;
   }

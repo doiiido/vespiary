@@ -1,17 +1,29 @@
-import { identity, distinct } from './model-identity.mjs';
+import { distinct, execution, releases } from './model-identity.mjs';
 
 /** @import { Job } from '#services/types.d.ts' */
 /** @import { Entry } from './types.d.ts' */
 
 /** @param {Job} job - Agent or review
- * @returns {string|undefined} The release that its usage names */
-function release({ provider, metadata }) {
+ * @returns {string|undefined} The release that its usage names, if it is one
+ * that the job selected */
+function author({ provider, model, metadata }) {
+  const selected = model ? `${provider}:${model}` : provider;
   const reported = metadata.reportedModel;
-  const name =
-    typeof reported === 'string'
-      ? identity(`${provider}:${reported}`)
-      : undefined;
-  return name && /\d/.test(name) ? name : undefined;
+  return typeof reported === 'string'
+    ? execution(selected, reported)
+    : undefined;
+}
+
+/** A job that ran again, or continues an earlier try, may carry text of a model
+ * that its usage no longer names.
+ * @param {Job} job - Writer
+ * @returns {(string|undefined)[]} Releases that wrote, undefined where unknown */
+function writers(job) {
+  const { mergeRuns, rerunOf, retryOf, reportedModels } = job.metadata;
+  if (mergeRuns !== 1 || rerunOf || retryOf || !Array.isArray(reportedModels)) {
+    return [undefined];
+  }
+  return [author(job), ...releases(job.provider, reportedModels)];
 }
 
 /** A queue fix resolves conflicts that nobody reviewed, so a standing grant
@@ -24,13 +36,15 @@ export async function fixLineage(get, job, review) {
   if (!job.metadata.mergeFix) {
     return;
   }
-  const reviewer = release(review);
+  const reviewer = author(review);
   let work = job;
   const seen = new Set();
   while (work.metadata.mergeFix && !seen.has(work.id)) {
     seen.add(work.id);
-    const writer = release(work);
-    if (!reviewer || !writer || !distinct(reviewer, writer)) {
+    const independent = writers(work).every(
+      writer => writer && reviewer && distinct(reviewer, writer)
+    );
+    if (!independent) {
       return 'unconfirmed';
     }
     if (!work.parentId) {

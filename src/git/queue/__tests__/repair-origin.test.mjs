@@ -343,6 +343,7 @@ it('lands the approved change that a repair and its Queue fix continue', async (
       pushed: true,
       mergeBranch: fix.branch,
       reportedModel: 'gpt-5.4',
+      reportedModels: ['gpt-5.4'],
     },
   });
   // A grant takes a queue fix only if another model is seen to review it.
