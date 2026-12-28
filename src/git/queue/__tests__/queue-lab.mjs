@@ -360,7 +360,7 @@ export async function lab(t, policy) {
         parentId: id,
         mode: 'ro',
       },
-      actor
+      { by: 'person:operator' }
     );
     await finish(verdict, { baseCommit: head, reportedModel });
     if (verdict === 'APPROVED') {
