@@ -83,6 +83,21 @@ All notable changes to Vespiary are listed here.
   creation order. Fresh autopilot reviews cover the whole change even for fixes queued before
   the upgrade. Update the primary first.
   Request a fresh review for a fix reviewed only against the previous round.
+- **Settings → Messaging → Notifications** controls chat delivery by category, channel and
+  destination. Choose immediate delivery, timed digests, daily delivery or silence. Quiet hours
+  follow the instance time zone. New configurations send only notices needing attention.
+  Existing presets keep their previous coverage. Run `vespiary messaging progress attention`
+  to switch. Update the primary and all potential leaders before saving new schedules so an
+  older leader cannot send delayed notices early. Long digests split across messages and resume
+  where they stopped even after a switch to immediate delivery. Delayed DMs can use another
+  eligible channel. Daily items stay due across quiet hours.
+  Progress digests keep their own hourly limit, including after delivery resumes.
+  Held approvals recheck owner and decision permissions before delivery.
+  A spent hourly limit no longer holds back an approval or alert waiting in the same digest.
+- Chat messages share one layout: a header per category, the same state words, a `To do:` line
+  when you have to act and times in the instance time zone. The orchestrator's notes and mentions
+  have their own `messages` category, and they and personal inbox subscriptions follow your
+  notification rules, intervals and quiet hours.
 
 ## 0.1.1 (2026-12-27)
 
