@@ -4,6 +4,18 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+## 0.1.2 (2026-12-28)
+
+Fewer stuck merge queues, fewer approvals and fewer chat messages.
+
+### Upgrading
+
+Update the primary first, then every satellite, and use the new merge queue and notification
+settings only once all nodes run this version. Existing notification presets keep their
+coverage: run `vespiary messaging progress attention` to get only what needs you.
+
+### Changes
+
 - The merge queue no longer asks again when selected GitHub checks delay an individually
   approved landing. If an earlier version asked again, **Keep parked** stops the landing.
 
