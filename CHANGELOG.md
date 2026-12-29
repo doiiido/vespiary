@@ -14,6 +14,8 @@ All notable changes to Vespiary are listed here.
   shutdown test with child readiness on Node 26.
 - Keep single-line inputs the same height in dashboard forms, including empty and
   monospace fields in project settings.
+- Restore the wrapper test's original umask after a shared job and skip the headless
+  zombie test when the sandbox's `/proc` cannot see its PIDs.
 
 ## 0.1.2 (2026-12-28)
 
