@@ -21,6 +21,11 @@ All notable changes to Vespiary are listed here.
 - Use the same diff for automatic review instructions and report validation after a branch
   merges a newer target. Update the primary and review workers in either order. If a loop
   stopped after rejecting the report, rerun the review after upgrading.
+- Attention-mode chat batches non-urgent warnings and counts repeats in the digest. Decision
+  reminders start at four hours by default and back off after each delivery. Package rollback
+  preserves the last delivery time. Terms reviews are immediate by default and honor saved warning
+  rules. Daily digests still arrive at 11:00 when the daily overview is off. Update the primary
+  first for the new chat schedule, then the satellites so it also applies after failover.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
@@ -143,6 +148,11 @@ coverage: run `vespiary messaging progress attention` to get only what needs you
   eligible channel. Daily items stay due across quiet hours.
   Progress digests keep their own hourly limit, including after delivery resumes.
   Held approvals recheck owner and decision permissions before delivery.
+  Human decision notices and reminders stay private even with group approval summaries enabled.
+  Update the messaging leader and any node that can take over to apply this to queued notices.
+  Early decision reminders wait for their destination's delivery gap. Persistent store and
+  terms notices keep their first-seen time across inbox sweeps. Queued warnings retain the
+  previous version's preset behavior after rollback.
   A spent hourly limit no longer holds back an approval or alert waiting in the same digest.
 - Chat messages share one layout: a header per category, the same state words, a `To do:` line
   when you have to act and times in the instance time zone. The orchestrator's notes and mentions
