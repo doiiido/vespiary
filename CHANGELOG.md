@@ -4,6 +4,8 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Keep dashboard action buttons in place when they show a spinner, including
+  **Include waiting work** in the merge queue.
 - Filter kept and archived branches in the cleanup preview. Compact rows show abbreviated
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
