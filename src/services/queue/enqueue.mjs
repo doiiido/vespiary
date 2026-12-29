@@ -26,9 +26,11 @@ import { startReview } from '../review/completion.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
+import { reviewRefusalTargets } from './refusal-targets.mjs';
 import { prepareSpawn, recordRelations } from './relations.mjs';
 import { endRank, jobSubject, reload } from './rows.mjs';
 
+/** @import { refusedTargets } from './refusal-targets.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import {JobLinks} from '../issues/types.d.ts' */
 /** @import { Actor, Job, JobState, Project, QueueDeps } from '../types.d.ts' */
@@ -36,7 +38,7 @@ import { endRank, jobSubject, reload } from './rows.mjs';
 
 export const rerunLinks = Symbol('rerunLinks');
 
-/** @typedef {z.input<typeof enqueueSchema> & {[rerunSource]?: string, [rerunLinks]?: JobLinks}} EnqueueInput */
+/** @typedef {z.input<typeof enqueueSchema> & {[rerunSource]?: string, [rerunLinks]?: JobLinks, [reviewRefusalTargets]?: ReturnType<typeof refusedTargets>}} EnqueueInput */
 
 export const enqueueSchema = z.strictObject({
   project: z.string().min(1),
@@ -167,7 +169,7 @@ export const enqueue = async (deps, input, actor) => {
       actor.by,
       now,
       now,
-      jobMetadata(data, actor, linked.kept),
+      jobMetadata(data, linked.kept, input[reviewRefusalTargets]),
       actor.personId ?? null,
       linked.reviewSeries,
       links,
@@ -330,13 +332,14 @@ async function keepLineage({ store }, data) {
 }
 
 /** @param {z.output<typeof enqueueSchema>} data - Validated input
- * @param {Actor} actor - Creator
  * @param {boolean} kept - Temporarily pinned for the source commit
+ * @param {EnqueueInput[typeof reviewRefusalTargets]} refused - Internal review exclusions
  * @returns {string} Stored job metadata
  */
-function jobMetadata(data, actor, kept) {
+function jobMetadata(data, kept, refused) {
   return toJson({
     ...initialMetadata(data.metadata),
+    ...(refused && { refusalTargets: refused }),
     ...(kept && { keptForCommit: true }),
     ...(data.accountId && data.accountFailover && { accountFailover: true }),
   });

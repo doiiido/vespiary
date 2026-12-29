@@ -1,12 +1,9 @@
 import { z } from 'zod';
 
-import { effort as level } from '#config/effort.mjs';
-import { providerId } from '#config/fields.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { jobChecksFor } from '#git/job-checks.mjs';
 import { liveReviewTarget } from '#git/review-target.mjs';
-import { roleProblem } from '#providers/roles.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { triagePrompt } from '#src/review/triage.mjs';
@@ -18,95 +15,19 @@ import { getValue } from '../kv.mjs';
 import { latestReview } from '../merge-policy.mjs';
 import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
-import { fallbackTarget } from '../queue/model.mjs';
+import {
+  refusedTargets,
+  reviewRefusalTargets,
+} from '../queue/refusal-targets.mjs';
 import { workBases } from '../work-base.mjs';
 import { matchesReview, partialFixReview } from './children.mjs';
-import { independentReviewer } from './convergence.mjs';
 import { knownFindings } from './followup-filing.mjs';
 import { fitPrompt, fixPrompt } from './prompts.mjs';
+import { reviewer } from './reviewer.mjs';
 import { retireParked, save } from './state.mjs';
 
 /** @import { Job, ServiceDeps } from '../types.d.ts' */
-/** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
-
-/** Prefer independent configured targets without pinning an account or
- * overriding the normal lease-time availability checks.
- * @param {Context} ctx - Current work
- * @param {Round|undefined} prior - Original reviewer
- * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model?: string | null, effort?:
- * z.infer<typeof level> | null, accountId?: string } | undefined>} A reviewer
- * independent of the prior one, if configured. */
-async function reviewer({ deps, project, root, work }, prior) {
-  if (!prior) {
-    return;
-  }
-  const swarm = await deps.settings.get('swarm');
-  const providers = await deps.settings.get('providers');
-  const accounts = await deps.accounts.list();
-  const specs = new Set([
-    ...swarm.fallbacks,
-    ...accounts
-      .filter(account => account.enabled)
-      .map(account => account.provider),
-    swarm.provider,
-    ...Object.entries(providers).flatMap(([name, p]) =>
-      p.preferredModels.map(model => `${name}:${model}`)
-    ),
-  ]);
-  const node = await nextNode(deps, root, work);
-  for (const spec of specs) {
-    const target = fallbackTarget(
-      { swarm, providers },
-      project.providerOverrides,
-      spec,
-      node
-    );
-    const provider = providerId.parse(target.provider);
-    if (accounts.some(account => account.provider === provider)) {
-      const available = await deps.accounts.candidates(provider);
-      if (!available.length) {
-        continue;
-      }
-    }
-    const { model, effort, problem } = target;
-    if (
-      !problem &&
-      independentReviewer(prior, { provider, model, accountId: null }) &&
-      !roleProblem(provider, {
-        providers,
-        model,
-        role: 'review',
-        jobMode: 'ro',
-      })
-    ) {
-      return { provider, model, effort: level.parse(effort) };
-    }
-  }
-  return anotherAccount(deps, prior);
-}
-
-/** @param {Context['deps']} deps - Services
- * @param {Round} prior - Original reviewer
- * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model: string | null | undefined,
- * accountId: string } | undefined>} Same provider and model under another
- * account. */
-async function anotherAccount(deps, prior) {
-  if (prior.provider && prior.accountId) {
-    const provider = providerId.parse(prior.provider);
-    const candidates = await deps.accounts.candidates(provider);
-    const account = candidates.find(item =>
-      independentReviewer(prior, {
-        provider,
-        model: prior.model ?? null,
-        accountId: item.id,
-      })
-    );
-    if (account) {
-      return { provider, model: prior.model, accountId: account.id };
-    }
-  }
-}
 
 /** @param {Context} ctx - Locked series
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
@@ -134,7 +55,7 @@ async function queueChild(ctx, kind) {
 
 /** @param {Context} ctx - Locked work
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
- * @returns {Promise<{ target: any, prompt: string } | null | undefined>} Prompt and
+ * @returns {Promise<{ target: any, prompt: string, excluded?: ReturnType<typeof refusedTargets> } | null | undefined>} Prompt and
  * target of the child, if one is available. */
 async function childSpec(ctx, kind) {
   const { deps, work, policy, project, data } = ctx;
@@ -168,31 +89,45 @@ async function childSpec(ctx, kind) {
       target: policy.fix,
     };
   }
-  const triage = kind === 'triage';
+  return reviewSpec(ctx, kind === 'triage');
+}
+
+/** @param {Context} ctx - Locked work
+ * @param {boolean} triage - Ask for an independent release ruling
+ * @returns {Promise<{target:any,prompt:string,excluded?:ReturnType<typeof refusedTargets>}|null>}
+ * Review prompt and target, if available.
+ */
+async function reviewSpec(ctx, triage) {
+  const { work, policy, data, root, refused } = ctx;
   const prior = data.history.findLast(round => round.reviewedSha);
   /** @type {Context['policy']['reviewer'] | Awaited<ReturnType<typeof reviewer>>} */
   let target = policy.reviewer;
-  if (triage || prior?.responses?.some(item => item.status === 'disputed')) {
-    target = await reviewer(ctx, prior);
+  const independent =
+    triage || prior?.responses?.some(item => item.status === 'disputed');
+  if (independent || ctx.refused) {
+    target = await reviewer(ctx, independent ? prior : undefined);
     if (!target) {
       return null;
     }
   }
+  const excluded =
+    refused && refusedTargets(refused, independent ? prior : undefined);
   if (triage) {
     return {
       target,
-      prompt: triagePrompt(data.history, reviewBase(work, ctx.root)),
+      excluded,
+      prompt: triagePrompt(data.history, reviewBase(work, root)),
     };
   }
   const prompt = reviewPrompt(work, policy, data.history, {
     repair: Boolean(data.contractFailures),
-    root: ctx.root,
+    root,
   });
   if (policy.convergence === 'strict') {
-    return { target, prompt };
+    return { target, prompt, excluded };
   }
   const known = await knownFindings(ctx);
-  return { target, prompt: fitPrompt(prompt, [known]) };
+  return { target, prompt: fitPrompt(prompt, [known]), excluded };
 }
 
 /** @param {Context} ctx - Locked series
@@ -205,7 +140,7 @@ async function enqueueChild(ctx, kind) {
   if (!spec) {
     return null;
   }
-  const { target, prompt } = spec;
+  const { target, prompt, excluded } = spec;
   const fix = kind === 'fix' || kind === 'refresh';
   const reviewed = data.history.findLast(round => round.reviewedSha);
   const node = await nextNode(deps, ctx.root, work);
@@ -221,9 +156,11 @@ async function enqueueChild(ctx, kind) {
           originalBase: ctx.root.metadata.baseCommit,
           lastReviewed: reviewed?.head ?? null,
         }),
+        ...(ctx.refused && { refusalRetryOf: ctx.refused.id }),
         reviewRound:
           data.history.filter(r => r.reviewedSha).length + Number(!fix),
       },
+      [reviewRefusalTargets]: excluded,
       prompt,
       labels: work.labels.filter(label => !project.labels.includes(label)),
       nodeAffinity: node,
