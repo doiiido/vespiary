@@ -8,6 +8,8 @@ All notable changes to Vespiary are listed here.
   commits with copy controls, and the footer offers **Close** when nothing would be deleted.
 - Record the sources of the branch cleanup screenshots and synchronize the process-group
   shutdown test with child readiness on Node 26.
+- Keep single-line inputs the same height in dashboard forms, including empty and
+  monospace fields in project settings.
 
 ## 0.1.2 (2026-12-28)
 
