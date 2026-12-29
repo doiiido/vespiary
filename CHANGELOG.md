@@ -34,6 +34,26 @@ All notable changes to Vespiary are listed here.
   monospace fields in project settings.
 - Restore the wrapper test's original umask after a shared job and skip the headless
   zombie test when the sandbox's `/proc` cannot see its PIDs.
+- Approved work joins only the queue for its base branch. Fixes and follow-ups inherit the
+  branch. If a job branch becomes the project default, new work on that default
+  stays on it even if the default changes again. This includes defaults written as
+  `refs/heads/develop` or `refs/remotes/origin/develop`. When a job requests `origin/next`,
+  enrollment uses the branch selected at checkout, including retries on retained worktrees.
+  When a checkout branch cannot be established, the job runs the full check list. Older jobs without evidence of which
+  branch satisfied that shorthand need personal approval. Existing queues stored under a
+  qualified default keep their entries and original address, including queues stored under
+  a former policy key. Older jobs based on another job branch
+  lack a record of the original default and need personal approval. Missing or conflicting
+  base records leave the branch unknown. Automatic clean-up
+  leaves those follow-ups open and continues with work on known branches. Work for an
+  unknown or unserved branch stays reviewed without a landing alert. Generated branch names
+  require checkout evidence before the queue follows them to another branch. Owners can
+  accept findings and file follow-ups even when the branch has no queue. Qualified queue
+  addresses show enrollment refusals and are selected for same-branch adds on the job page.
+  Adding it elsewhere requires confirmation. Existing entries stay in place, show a warning
+  and need individual landing approval when their branch differs or is unknown. A pending
+  request with an older branch warning is replaced once. Update the
+  primary first, then the remaining nodes before they can take over the queue.
 
 ## 0.1.2 (2026-12-28)
 
