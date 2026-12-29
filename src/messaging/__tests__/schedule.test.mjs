@@ -299,6 +299,19 @@ for (const reminderMinutes of [120, 240]) {
       assert.equal(saved, deliveredAt);
       previous = count;
     }
+
+    await h.services.settings.update('messaging', {
+      notifications: { reminderMinutes: 0 },
+    });
+    await h.hub.reconcile();
+    h.clock.advance(30 * MINUTE_MS);
+    await h.services.eventsLog.append('approval.requested', {
+      data: { approvalId: approval.id, reminder: true },
+    });
+    await h.settle();
+    assert.equal(dms(h).length, previous);
+    const queued = await h.services.kv.keys(OUTBOX_NAMESPACE);
+    assert.deepEqual(queued, []);
   });
 }
 

@@ -4,10 +4,8 @@ import { SelectField } from '../../components/fields/select-field.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { html } from '../../lib/html.mjs';
 import {
-  ATTENTION_REMINDER_MINUTES,
   ATTENTION_WARNING_INTERVAL,
   DAILY_NOTIFICATION_TIME,
-  LEGACY_REMINDER_MINUTES,
   REMINDER_BACKOFF_CAP_MINUTES,
 } from '../../lib/notification-defaults.mjs';
 import { href } from '../../lib/router.mjs';
@@ -134,8 +132,7 @@ const destinations = channels => {
 const Timing = ({ draft }) => {
   const { notifications = {}, progress } = draft.values;
   const attention = progress.level === 'attention';
-  const base = attention ? ATTENTION_REMINDER_MINUTES : LEGACY_REMINDER_MINUTES;
-  const gap = notifications.reminderMinutes ?? base;
+  const gap = notifications.reminderMinutes ?? 0;
   return html`<div class="form">
     <h3>Timing for all channels</h3>
     <p class="muted">
@@ -166,15 +163,15 @@ const Timing = ({ draft }) => {
       />
       <${TextField}
         type="number"
-        label="First decision reminder gap (minutes)"
-        min="1"
+        label="Decision reminders (minutes)"
+        min="0"
         max="43200"
         required
         value=${gap}
         hint=${
-          attention
-            ? `Default ${base} minutes. The gap doubles after each reminder, up to ${Math.max(gap, REMINDER_BACKOFF_CAP_MINUTES)} minutes.`
-            : `Default ${base} minutes. The same gap applies after every reminder.`
+          attention && gap > 0
+            ? `Set to 0 to turn repeat reminders off. The gap doubles after each reminder, up to ${Math.max(gap, REMINDER_BACKOFF_CAP_MINUTES)} minutes.`
+            : 'Set to 0 to turn repeat reminders off.'
         }
         onInput=${(/** @type {string} */ next) => draft.set('notifications.reminderMinutes')(Number(next))}
       />

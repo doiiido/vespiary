@@ -1,9 +1,7 @@
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
 import {
-  ATTENTION_REMINDER_MINUTES,
   ATTENTION_WARNING_INTERVAL,
   DAILY_NOTIFICATION_TIME,
-  LEGACY_REMINDER_MINUTES,
   REMINDER_BACKOFF_CAP_MINUTES,
 } from '#web/lib/notification-defaults.mjs';
 
@@ -12,9 +10,9 @@ import { OUTBOX_RETRY_MS } from './constants.mjs';
 import { retryAt } from './notification-budget.mjs';
 
 /** @import { HubDeps, OutboundMessage, MessagingSettings, ChannelRuntime, DeliveryResult } from './types.d.ts' */
-/** @import { Person } from '#services/types.d.ts' */
+/** @import { Approval, Person } from '#services/types.d.ts' */
 
-/** @typedef {{runtime:ChannelRuntime, alternatives?:ChannelRuntime[], person?:Person, message:OutboundMessage, done:Set<string>, result:DeliveryResult, createdAt:number, frequency:string, target:string}} Pending */
+/** @typedef {{runtime:ChannelRuntime, alternatives?:ChannelRuntime[], person?:Person, decision?:Approval, message:OutboundMessage, done:Set<string>, result:DeliveryResult, createdAt:number, frequency:string, target:string}} Pending */
 
 /** @typedef {{items:Pending[],createdAt:number,held?:boolean}} Batch */
 
@@ -161,9 +159,9 @@ const reminderRecord = async (kv, key) => {
  * @param {HubDeps} deps - Leader
  * @param {OutboundMessage} message - Notice
  * @param {string} target - Audience
- * @returns {Promise<boolean>} True if a recent notice covers this reminder
+ * @returns {Promise<boolean>} True if a recent delivery covers this notice
  */
-export const repeated = async ({ hub, clock, services }, message, target) => {
+const repeated = async ({ hub, clock, services }, message, target) => {
   const key = reminderKey(message, target);
   if (!key) {
     return false;
@@ -174,9 +172,7 @@ export const repeated = async ({ hub, clock, services }, message, target) => {
   }
   const { notifications, progress } = hub.messagingSettings();
   const attention = progress.level === 'attention';
-  const base =
-    notifications?.reminderMinutes ??
-    (attention ? ATTENTION_REMINDER_MINUTES : LEGACY_REMINDER_MINUTES);
+  const base = notifications?.reminderMinutes ?? 0;
   const gap = attention
     ? Math.min(
         base * 2 ** record.count,
@@ -219,6 +215,13 @@ export const schedule = async (deps, batch, item) => {
   );
   if (frequency === 'never') {
     return 'skip';
+  }
+  if (
+    message.reminder &&
+    !deps.hub.messagingSettings().notifications?.reminderMinutes
+  ) {
+    done.add(target);
+    return 'queued';
   }
   const duplicate = await repeated(deps, message, target);
   if (duplicate) {
