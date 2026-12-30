@@ -1,46 +1,40 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { onOneLine } from '#core/text.mjs';
-import { decisionDetail } from '#services/decisions.mjs';
 import { authorityRevision } from '#services/landing-revisions.mjs';
-import { branchWarning } from '#services/work-base.mjs';
 
 import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { ownPart } from '../contributors.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
+import {
+  candidateGrantReason,
+  carried,
+  decisionRefusal,
+  grantCoverage,
+  reviewDecisionReason,
+  reviewKey,
+  waitingReviews,
+} from './grant-reviews.mjs';
 import { holdsRight, NEEDS_OWNER, takeBack } from './landing-approval.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
-import { replaced } from './range-approval.mjs';
-import { origins } from './repair-origin.mjs';
-import { vetted } from './repair-policy.mjs';
 import { transient } from './retry.mjs';
-import { failureText, group } from './summary.mjs';
+import { failureText } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane,QueuePosition} from './types.d.ts' */
 /** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'|'requiredChecks'> & {checks: readonly unknown[]}} Rules */
 
-/** @param {Entry} entry - Reviewed work
- * @returns {string} A single review of an exact change */
-const reviewKey = ({ id, head, review }) =>
-  digest(JSON.stringify([id, head, review]));
-
-/** @param {Lane} lane - Current queue
- * @returns {string[]} Only active work already in this queue */
-const waitingReviews = lane =>
-  lane.entries
-    .filter(e => ['Waiting', 'Landing'].includes(group(e)) && !e.approved)
-    .map(reviewKey)
-    .toSorted();
-
 /** @param {Lane} lane - Queue shown to the owner
  * @param {boolean} includeWaiting - Also cover this snapshot of earlier reviews
  * @returns {string} Confirmation bound to the policy and optionally the work */
 export const grantScope = (lane, includeWaiting) =>
   digest(
-    JSON.stringify([lane.terms, includeWaiting ? waitingReviews(lane) : null])
+    JSON.stringify([
+      lane.terms,
+      includeWaiting ? waitingReviews(lane).map(reviewKey).toSorted() : null,
+    ])
   );
 
 /** @param {ModuleContext} ctx - Leader
@@ -68,12 +62,12 @@ async function warnNoChecks(ctx, p, lane, checks) {
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {Lane} lane - Its queue
- * @param {{actor:string,hours?:number,scope?:string,includeWaiting?:boolean}} command - Who gives it, and for how long */
+ * @param {{actor:string,hours?:number,scope?:string,includeWaiting?:boolean,reviewKeys?:string[]}} command - Who gives it, and for how long */
 export const grantStanding = async (
   ctx,
   p,
   lane,
-  { actor, hours, scope, includeWaiting = false }
+  { actor, hours, scope, includeWaiting = false, reviewKeys }
 ) => {
   const { policy, terms } = await laneFor(ctx, p, lane.base);
   const { approvalMode, approvalHours, checks, requiredChecks } = policy;
@@ -96,6 +90,11 @@ export const grantStanding = async (
   if (!held) {
     throw forbidden(NEEDS_OWNER);
   }
+  const coverage = await grantCoverage(ctx, lane, policy, {
+    actor,
+    includeWaiting,
+    reviewKeys,
+  });
   await warnNoChecks(ctx, p, lane, checks);
   const since = ctx.clock.now();
   const length = Math.min(hours ?? approvalHours, approvalHours);
@@ -106,7 +105,7 @@ export const grantStanding = async (
     ...(automatic
       ? { automatic: true, until: Number.MAX_SAFE_INTEGER }
       : { until: since + length * 3600000 }),
-    ...(includeWaiting && { covered: waitingReviews(lane) }),
+    ...coverage,
   };
   reconsiderSelected(lane);
 };
@@ -131,27 +130,6 @@ function reconsiderSelected(lane) {
   }
 }
 
-/** Earlier work that lands with an entry: what its combined range adds, and
- * check repairs, unless the queue found that the entry does not hold them.
- * @param {Lane} lane - Current queue
- * @param {Entry} entry - Approved work
- * @returns {Entry[]} The entries it replaced */
-function carried(lane, { range, repairs, ...entry }) {
-  const heads = new Set(range?.bases.slice(0, -1));
-  return replaced(lane, entry).filter(
-    ({ id, head, gate }) =>
-      heads.has(head) || (gate?.of && (repairs?.includes(id) ?? true))
-  );
-}
-
-/** Only checks can tell whether what a queue fix wrote works, and only usage
- * whether another model reviewed it.
- * @param {Entry} entry - Work that would land
- * @param {Rules} policy - Queue requirements
- * @returns {boolean} Whether a person has to look at it */
-const unconfirmed = ({ mergeFix }, { checks }) =>
-  Boolean(mergeFix && (mergeFix !== 'independent' || !checks.length));
-
 /** Who allows an entry to land. A standing grant must cover the entry and all
  * that lands with it. A waived review leaves a changed patch to the owner.
  * @param {Lane} lane - Current queue and grant
@@ -174,9 +152,11 @@ function outsideGrant(parts, grant) {
     if (ownPart(part, grant.actor)) {
       return 'The owner who granted approval contributed to this work.';
     }
-    if (!(
-      grant.since <= part.reviewedAt || grant.covered?.includes(reviewKey(part))
-    )) {
+    const key = reviewKey(part);
+    if (grant.excluded?.includes(key)) {
+      return 'This review was excluded from the grant.';
+    }
+    if (!(grant.since <= part.reviewedAt || grant.covered?.includes(key))) {
       return 'Reviewed before approval. Include waiting work or approve this landing separately.';
     }
   }
@@ -188,11 +168,7 @@ function outsideGrant(parts, grant) {
  * @param {Rules} policy - Queue requirements
  * @returns {string|undefined} Why no grant covers this entry */
 export function grantReason(lane, entry, now, policy) {
-  const { repair, candidate } = entry;
   const { grant } = lane;
-  const parts = [entry, ...carried(lane, entry)];
-  const repaired =
-    repair || parts.some(({ gate, mergeFix }) => gate?.of || mergeFix);
   if (
     !grant ||
     policy.approvalMode !== (grant.automatic ? 'automatic' : 'standing')
@@ -202,17 +178,10 @@ export function grantReason(lane, entry, now, policy) {
   if (grant.until <= now) {
     return 'The approval window expired.';
   }
-  if (entry.unproven && entry.unproven === candidate) {
-    return entry.reason || 'A person must approve this candidate.';
-  }
-  if (
-    (repair && !vetted(repair, candidate)) ||
-    parts.some(part => unconfirmed(part, policy)) ||
-    (!policy.autoLandAfterRepair && repaired)
-  ) {
-    return 'This repair needs individual approval.';
-  }
-  return outsideGrant(parts, grant);
+  return (
+    candidateGrantReason(lane, entry, policy) ??
+    outsideGrant([entry, ...carried(lane, entry)], grant)
+  );
 }
 
 /** @param {ModuleContext} ctx - Leader
@@ -244,34 +213,6 @@ export const waitsForChecks = ({ reason }) =>
 export const waitedLong = ({ checksWait }, now) =>
   Boolean(checksWait) && now - Number(checksWait?.since) >= ASK_AFTER_MS;
 
-/** Whether somebody answered a request to land this work and did not say yes.
- * The queue can rebuild the work, or a check pass later, but that answer was
- * about the change, so no standing approval lands it afterwards.
- * @param {ModuleContext} ctx - Leader
- * @param {Lane} lane - Queue of the request
- * @param {Entry} entry - Its work
- * @returns {Promise<boolean>} Whether there is such an answer */
-const turnedDown = async ({ services }, { base }, { id }) => {
-  const answered = await services.approvals.list({
-    jobId: id,
-    state: 'decided',
-    limit: 200,
-  });
-  return answered.some(approval => {
-    const { landing, options, choice } = decisionDetail(approval);
-    if (landing?.base !== base) {
-      return false;
-    }
-    // A request that is no decision has no options to choose a landing from.
-    const picked = options?.find(({ label }) => label === choice);
-    return (
-      approval.state === 'denied' ||
-      approval.dismissed === true ||
-      (approval.state === 'approved' && picked?.action?.type !== 'land')
-    );
-  });
-};
-
 /** @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Protected branch
  * @param {Entry[]} granted - Work that would land on the standing approval
@@ -285,16 +226,11 @@ const refuseHistory = async (ctx, lane, granted) => {
       found = true;
       continue;
     }
-    // A newer round or a repair of work somebody turned down still holds it.
-    for (const part of [item, ...replaced(lane, item)]) {
-      const refused = await turnedDown(ctx, lane, part);
-      if (refused) {
-        item.unproven = item.candidate;
-        item.reason =
-          'The standing approval does not apply: a request to land this work was answered without approving it';
-        found = true;
-        break;
-      }
+    const reason = await decisionRefusal(ctx, lane, item);
+    if (reason) {
+      item.unproven = item.candidate;
+      item.reason = `The standing approval does not apply. ${reason}`;
+      found = true;
     }
   }
   return found;
@@ -309,24 +245,13 @@ export async function needsReviewDecision(ctx, lane, entry) {
   if (byPerson(entry)) {
     return false;
   }
-  const parts = new Set([entry, ...carried(lane, entry)]);
-  const project = await ctx.services.projects.get(lane.project);
-  for (const part of parts) {
-    const bases = await ctx.services.jobs.workBases(project, [part.id]);
-    const warning = branchWarning(bases.get(part.id), lane.base);
-    const independent = await ctx.services.jobs.independentReview(part);
-    if (warning || !independent) {
-      entry.unproven = entry.candidate;
-      entry.reason =
-        warning ??
-        'The standing approval does not apply. Review the history and approve this candidate in the merge queue.';
-      return true;
-    }
-    for (const origin of origins(lane, part)) {
-      parts.add(origin);
-    }
+  const found = await reviewDecisionReason(ctx, lane, entry);
+  if (found) {
+    entry.unproven = entry.candidate;
+    entry.reason =
+      found.warning ?? `The standing approval does not apply. ${found.reason}`;
   }
-  return false;
+  return Boolean(found);
 }
 
 /** @param {ModuleContext} ctx - Leader
