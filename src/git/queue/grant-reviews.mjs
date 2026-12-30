@@ -19,12 +19,14 @@ import { group } from './summary.mjs';
 export const reviewKey = ({ id, head, review }) =>
   digest(JSON.stringify([id, head, review]));
 
+/** @param {Entry} entry - Reviewed work
+ * @returns {boolean} Whether the grant command can include this row */
+export const canInclude = entry =>
+  ['Waiting', 'Landing'].includes(group(entry)) && !entry.approved;
+
 /** @param {Lane} lane - Current queue
  * @returns {Entry[]} Active work that still awaits personal approval */
-export const waitingReviews = lane =>
-  lane.entries.filter(
-    e => ['Waiting', 'Landing'].includes(group(e)) && !e.approved
-  );
+export const waitingReviews = lane => lane.entries.filter(canInclude);
 
 /** Earlier work that lands with an entry: what its combined range adds, and
  * check repairs, unless the queue found that the entry does not hold them.

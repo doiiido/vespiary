@@ -642,8 +642,12 @@ into a change only if its review also qualifies. **Include waiting work** also c
 reviews selected in the confirmation. Untick any review to leave it for individual approval.
 The list explains exclusions, such as a later review requesting changes, a superseded round,
 work the owner wrote or queued, or a continuation carrying an earlier review that cannot be
-selected. A changed list or a selection that becomes ineligible requires
-a fresh confirmation. An individual decision can still be necessary for a repair.
+selected. The list includes waiting reviews already covered, and the button counts only those
+outside the active grant. A changed list or a selection that becomes ineligible requires a fresh
+confirmation. **Renew for** starts a new window for future reviews when the grant is saved, and the
+queue shows the saved expiry. Use **Include waiting work** when offered to renew the window and
+carry the selected reviews into it. Neither grant covers work its giver wrote or queued. An
+individual decision can still be necessary for a repair.
 When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
 using the new grant's scope.
 
@@ -678,8 +682,9 @@ rebuilds it: only your approval does.
 
 Where there is no proof to be had, such as on another host, an unprotected branch, a rule without a
 required check or a failed check, the standing approval does not apply to that candidate: the queue
-asks you to approve it, and the row says why. It stays your decision until the queue builds a new
-candidate.
+asks you to approve it, and the row says why. When the last check found no required GitHub check,
+the header shows that saved result. It stays your decision until the queue builds a new candidate,
+even if the branch protection changes in the meantime.
 
 ### Change the settings
 

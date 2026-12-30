@@ -1,13 +1,36 @@
 import { confirmAction } from '../../components/dialog.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { api } from '../../lib/api.mjs';
-import { calendarDate } from '../../lib/format.mjs';
+import { calendarDate, plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { signIn } from '../../lib/session.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import {Markup} from '../../types.d.ts' */
 /** @typedef {{id:string,key:string,reason?:string}} ReviewChoice */
+
+const githubPolicy =
+  'Required GitHub checks must pass. GitHub must require at least one status check.';
+
+/** @param {any} lane - Saved policy
+ * @returns {string} What the local checks have to show, if there are any */
+function localPolicy(lane) {
+  if (!lane.checks.length) {
+    return '';
+  }
+  if (lane.pauseOnRedBase || lane.allowBaselineFailures === false) {
+    return 'Local checks must pass.';
+  }
+  if (lane.allowBaselineFailures === true) {
+    return 'Local checks must pass or match existing failures on the target branch.';
+  }
+  return 'Local checks follow the saved queue policy.';
+}
+
+/** @param {any} lane - Saved policy
+ * @returns {string} The checks that apply to landing under the grant */
+export const checkPolicy = lane =>
+  [githubPolicy, localPolicy(lane)].filter(Boolean).join(' ');
 
 const status = {
   passing: 'The current branch tip passes.',
@@ -28,7 +51,7 @@ function GitHubNote({ github, requiredChecks }) {
     title="GitHub checks"
     tone=${github === 'passing' ? 'ok' : 'warn'}
   >
-    <p>At least one GitHub check must be required. ${status[github]}</p>
+    <p>${githubPolicy} ${status[github]}</p>
     ${requiredChecks?.length ? html`<p>Vespiary also requires ${requiredChecks.join(', ')}.</p>` : null}
   <//>`;
 }
@@ -86,6 +109,9 @@ function WaitingReviews({ entries, reviews, selected }) {
 /** @param {{target:any,duration:string,includeWaiting:boolean,reviews:ReviewChoice[],selected:Set<string>}} props - What the grant covers
  * @returns {Markup} Grant terms for the confirmation dialog */
 function GrantDetails({ target, duration, includeWaiting, reviews, selected }) {
+  const covered = target.entries.filter(
+    (/** @type {any} */ e) => e.grantReview === 'covered'
+  ).length;
   return html`<div
     class="landing-grant"
     tabindex="0"
@@ -93,6 +119,8 @@ function GrantDetails({ target, duration, includeWaiting, reviews, selected }) {
     aria-label="Landing grant details"
   >
     <p>Eligible new reviews can land automatically ${duration}.</p>
+    ${target.approvalMode !== 'automatic' && html`<p>The approval window starts when the grant is saved.</p>`}
+    ${!includeWaiting && covered > 0 && html`<p>The ${plural(covered, 'waiting review')} covered by the current grant will need individual approval after renewal.</p>`}
     <p class="grant-target" tabindex="0">
       <strong>${target.name}</strong><span aria-hidden="true">→</span
       ><strong>${target.base}</strong>
@@ -103,6 +131,7 @@ function GrantDetails({ target, duration, includeWaiting, reviews, selected }) {
     />
     <section class="grant-section">
       <h3>Local checks</h3>
+      ${target.checks.length > 0 && html`<p>${localPolicy(target)}</p>`}
       ${target.checks.length ? html`<pre><code>${target.checks.map((/** @type {string[]} */ command) => command.join(' ')).join('\n')}</code></pre>` : html`<p>No local checks configured.</p>`}
     </section>
     ${
@@ -120,7 +149,9 @@ function GrantDetails({ target, duration, includeWaiting, reviews, selected }) {
 
 /** @param {any} lane - Saved project and branch
  * @param {boolean} includeWaiting - Offer coverage for earlier reviews
- * @param {()=>Promise<void>} reload - Refresh queue after granting */
+ * @param {()=>Promise<void>} reload - Refresh a queue whose rules changed
+ * @returns {Promise<Set<string>|undefined>} Jobs of the earlier reviews the
+ * saved grant covers, or nothing if none was saved */
 export async function activateGrant(lane, includeWaiting, reload) {
   const params = new URLSearchParams({
     grantProject: lane.project,
@@ -145,7 +176,7 @@ export async function activateGrant(lane, includeWaiting, reload) {
     reviews.filter(item => !item.reason).map(item => item.key)
   );
   const ok = await confirmAction({
-    title: includeWaiting ? 'Include waiting work' : 'Enable automatic landing',
+    title: dialogTitle(target, includeWaiting),
     body: html`<${GrantDetails}
       ...${{ target, duration, includeWaiting, reviews, selected }}
     />`,
@@ -165,5 +196,20 @@ export async function activateGrant(lane, includeWaiting, reload) {
     ...(includeWaiting && { reviewKeys: [...selected] }),
     hours: automatic ? undefined : target.approvalHours,
   });
-  await reload();
+  return new Set(
+    includeWaiting
+      ? reviews.filter(item => selected.has(item.key)).map(item => item.id)
+      : []
+  );
+}
+
+/** @param {any} target - Saved queue
+ * @param {boolean} includeWaiting - Earlier reviews are on offer
+ * @returns {string} What the owner confirms. The dialog shows the target. */
+function dialogTitle(target, includeWaiting) {
+  if (target.approvalMode === 'automatic') {
+    return includeWaiting ? 'Include waiting work' : 'Enable automatic landing';
+  }
+  const verb = target.grant?.until > Date.now() ? 'Renew' : 'Start';
+  return `${verb} standing approval for ${plural(target.approvalHours, 'hour')}`;
 }

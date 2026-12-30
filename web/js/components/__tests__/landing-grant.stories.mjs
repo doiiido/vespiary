@@ -30,6 +30,7 @@ const entries = titles.map((title, i) =>
     title,
     head: (i + 12345678).toString(16).padStart(8, 'a').repeat(5),
     reviewedAt: Date.UTC(2026, 11, 24 + i),
+    grantReview: 'waiting',
   })
 );
 const target = lane(entries, {
@@ -116,7 +117,7 @@ export const ManyLocalChecks = {
       canvas.getByRole('button', { name: 'Approve for 8 h' })
     );
     const modal = await canvas.findByRole('dialog', {
-      name: 'Enable automatic landing',
+      name: 'Start standing approval for 8 hours',
     });
     const dialog = within(modal);
     const body = dialog.getByRole('region', { name: 'Landing grant details' });
