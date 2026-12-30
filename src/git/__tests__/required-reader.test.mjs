@@ -9,6 +9,7 @@ import { transient } from '../queue/retry.mjs';
 import { requiredContexts } from '../required-ci.mjs';
 import { grantChecks, requiredCheckReader } from '../required-reader.mjs';
 
+/** @import {Observation} from '../required-ci.mjs' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 
 const api = 'https://api.github.com';
@@ -304,3 +305,83 @@ it('requires every named check on the exact tip without reading branch protectio
   const missing = await ready();
   assert.equal(missing, false);
 });
+
+it('distinguishes absent app-bound checks from pending runs and legacy statuses', async () => {
+  const required = { context: 'build', app_id: 7 };
+  /** @param {string} path - Repository endpoint
+   * @returns {Promise<unknown>} Candidate reports */
+  const get = async path => {
+    if (path.startsWith('branches/')) {
+      return { checks: [required] };
+    }
+    if (path.startsWith('rules/')) {
+      return [];
+    }
+    return path.includes('/status?')
+      ? {
+          statuses: [
+            { context: 'build', state: 'success' },
+            { context: 'docs', state: 'pending' },
+          ],
+        }
+      : {
+          check_runs: [
+            { name: 'build', app: { id: 8 }, conclusion: 'success' },
+            { name: 'lint', app: { id: 7 }, conclusion: null },
+          ],
+        };
+  };
+  /** @type {Observation[]} */
+  const observations = [];
+  const passed = await requiredContexts(get, 'main', sha, {
+    named: true,
+    selected: ['lint', 'docs', 'test'],
+    observe: result => observations.push(result),
+  });
+  assert.equal(passed, false);
+  assert.deepEqual(observations[0].missing, [
+    required,
+    { context: 'test', app_id: null },
+  ]);
+});
+
+for (const bound of [false, true]) {
+  it(`retains a build report outside current requirements (app-bound ${bound})`, async () => {
+    const get = async (/** @type {string} */ path) => {
+      if (path.startsWith('branches/')) {
+        return { checks: [{ context: 'test', app_id: null }] };
+      }
+      if (path.startsWith('rules/')) {
+        return [];
+      }
+      if (path.includes('/status?')) {
+        return {
+          statuses: bound ? [] : [{ context: 'build', state: 'pending' }],
+        };
+      }
+      return {
+        check_runs: [
+          { name: 'test', app: { id: 1 }, conclusion: 'success' },
+          ...(bound
+            ? [{ name: 'build', app: { id: 7 }, conclusion: null }]
+            : []),
+        ],
+      };
+    };
+    /** @type {Observation[]} */
+    const observations = [];
+    const ready = await requiredContexts(get, 'main', sha, {
+      named: true,
+      observe: result => observations.push(result),
+    });
+    assert.equal(ready, true);
+    assert.deepEqual(observations[0].missing, []);
+    assert.deepEqual(
+      observations[0].reported.filter(check => check.context === 'build'),
+      [
+        { context: 'build', app_id: null },
+        ...(bound ? [{ context: 'build', app_id: 7 }] : []),
+      ]
+    );
+  });
+}

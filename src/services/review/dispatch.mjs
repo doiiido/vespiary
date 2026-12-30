@@ -24,7 +24,7 @@ import { workBases } from '../work-base.mjs';
 import { matchesReview, partialFixReview } from './children.mjs';
 import { knownFindings } from './followup-filing.mjs';
 import { fitPrompt, fixPrompt } from './prompts.mjs';
-import { reviewer } from './reviewer.mjs';
+import { reviewChoice } from './reviewer-choice.mjs';
 import { retireParked, save } from './state.mjs';
 
 /** @import { Job, ServiceDeps } from '../types.d.ts' */
@@ -96,30 +96,6 @@ async function childSpec(ctx, kind, node) {
 }
 
 /** @param {Context} ctx - Locked work
- * @param {string|null} node - Child job affinity
- * @param {{independent:boolean,prior?:Round,refusal?:Round}} evidence - Why another reviewer may be needed
- * @returns {Promise<Context['policy']['reviewer']|Awaited<ReturnType<typeof reviewer>>|null>}
- * The reviewer, or null when the required independent one is missing */
-async function reviewTarget(ctx, node, { independent, prior, refusal }) {
-  const { policy, data, refused } = ctx;
-  const target = policy.reviewer;
-  if (independent || refused) {
-    const other = await reviewer(ctx, independent ? prior : undefined, node);
-    return other ?? null;
-  }
-  if (
-    refusal &&
-    data.contractFailures === 2 &&
-    !target?.accountId &&
-    !policy.account
-  ) {
-    const alternative = await reviewer(ctx, refusal, node, true);
-    return alternative ?? target;
-  }
-  return target;
-}
-
-/** @param {Context} ctx - Locked work
  * @param {boolean} triage - Ask for an independent release ruling
  * @param {string|null} node - Child job affinity
  * @returns {Promise<{target:any,prompt:string,excluded?:ReturnType<typeof refusedTargets>}|null>}
@@ -131,7 +107,8 @@ async function reviewSpec(ctx, triage, node) {
   const { refusal, files } = await repairEvidence(ctx);
   const independent =
     triage || prior?.responses?.some(item => item.status === 'disputed');
-  const target = await reviewTarget(ctx, node, {
+  const target = await reviewChoice(ctx, node, {
+    triage,
     independent: Boolean(independent),
     prior,
     refusal,

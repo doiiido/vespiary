@@ -1,12 +1,17 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
-import { onOneLine } from '#core/text.mjs';
 import { authorityRevision } from '#services/landing-revisions.mjs';
 
-import { qualifiedBranchName } from '../branches/work-target.mjs';
 import { ownPart } from '../contributors.mjs';
-import { requiredCheckReader } from '../required-reader.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
+import {
+  checkReader,
+  hasCheckWaitReason,
+  holdChecks,
+  keepMissingCheckWait,
+  observeChecks,
+  warnUnseen,
+} from './check-reports.mjs';
 import {
   canInclude,
   candidateGrantReason,
@@ -20,9 +25,10 @@ import {
 import { holdsRight, NEEDS_OWNER, takeBack } from './landing-approval.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
 import { transient } from './retry.mjs';
-import { failureText } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {CheckReader} from '../required-reader.mjs' */
+/** @import {RequiredCIFailed} from '../required-ci.mjs' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane,QueuePosition} from './types.d.ts' */
 /** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'|'requiredChecks'> & {checks: readonly unknown[]}} Rules */
@@ -123,6 +129,7 @@ export const grantStanding = async (
     includeWaiting,
     reviewKeys,
   });
+  await warnUnseen(ctx, p, lane, requiredChecks);
   await warnNoChecks(ctx, p, lane, checks);
   const since = ctx.clock.now();
   const length = Math.min(hours ?? approvalHours, approvalHours);
@@ -212,34 +219,8 @@ export function grantReason(lane, entry, now, policy) {
   );
 }
 
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} project - Pinned remote
- * @param {string} base - Protected branch
- * @returns {Promise<(sha: string, named?: boolean, selected?: string[]) => Promise<boolean>>}
- * The check reader scoped to the selected project and base.
- */
-const checkReader = (ctx, project, base) =>
-  (ctx.requiredChecks ?? requiredCheckReader)(
-    ctx,
-    project,
-    qualifiedBranchName(base)
-  );
-
-const waits = 'The standing approval waits for the required checks of';
-const selectedWaits = 'Waiting for successful GitHub checks';
-
 /** After this long a person is asked too, because a check may never report. */
 const ASK_AFTER_MS = 30 * MINUTE_MS;
-
-/** @param {Entry} entry - Queue entry
- * @returns {boolean} Whether its standing approval waits for checks */
-export const waitsForChecks = ({ reason }) =>
-  Boolean(reason?.startsWith(waits));
-
-/** @param {Entry} entry - Queue entry
- * @returns {boolean} Whether the current reason is a required check wait */
-const hasCheckWaitReason = entry =>
-  waitsForChecks(entry) || Boolean(entry.reason?.startsWith(selectedWaits));
 
 /** @param {Entry} entry - Work that waits for checks
  * @param {number} now - Current time
@@ -288,54 +269,19 @@ export async function needsReviewDecision(ctx, lane, entry) {
   return Boolean(found);
 }
 
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} project - Pinned project
- * @param {{lane:Lane,candidate:string,items:Entry[],named:boolean,selected?:string[]}} target - Exact tip and checks
- * @returns {Promise<boolean>} Whether this push must wait */
-async function holdChecks(
-  ctx,
-  project,
-  { lane, candidate, items, named, selected }
-) {
-  const now = ctx.clock.now();
-  const waiting = !named
-    ? `${selectedWaits}: ${selected?.join(', ')}`
-    : `${waits} ${candidate}`;
-  let reason = waiting;
-  let refused = false;
-  try {
-    const ready = await checkReader(ctx, project, lane.base);
-    const passed = await ready(candidate, named, selected);
-    if (passed) {
-      return false;
-    }
-  } catch (error) {
-    refused = named && !transient(error);
-    // It can quote the name of a check, which the host chose.
-    const why = onOneLine(failureText(error));
-    reason = refused
-      ? `The standing approval does not apply, so a person has to approve this. ${why}`
-      : `${waiting}. ${why}`;
-  }
-  for (const item of items) {
-    item.reason = reason;
-    if (refused) {
-      item.unproven = item.candidate;
-    } else if (named && item.checksWait?.candidate !== candidate) {
-      item.checksWait = { candidate, since: now };
-    }
-  }
-  return true;
-}
-
 /** Both grants require protected checks on the pushed tip. Selected checks
  * apply in addition, even to individually approved work.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
- * @param {QueuePosition} work - Leader of a batch, or single entry
- * @param {Rules} policy - Queue requirements
+ * @param {QueuePosition & {rebuild?:boolean}} work - Only a single entry still being prepared can start over
+ * @param {Rules & {waitForRequiredCI?:boolean}} policy - Queue requirements
  * @returns {Promise<boolean>} Whether it must not land now */
-export async function holdGranted(ctx, project, { lane, entry }, policy) {
+export async function holdGranted(
+  ctx,
+  project,
+  { lane, entry, rebuild },
+  policy
+) {
   const now = ctx.clock.now();
   const units = landingUnits(lane, entry);
   const granted = units.filter(
@@ -343,7 +289,8 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
   );
   const selected = policy.requiredChecks;
   const explicit = Boolean(selected?.length);
-  if (granted.length || explicit) {
+  const protectedWait = entry.checksWait?.protected;
+  if (granted.length || explicit || protectedWait) {
     const refusedByHistory = await refuseHistory(ctx, lane, granted);
     if (refusedByHistory) {
       return true;
@@ -351,9 +298,13 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
     const { candidate = '' } = landingTip(lane, entry);
     const held = await holdChecks(ctx, project, {
       lane,
+      entry,
       candidate,
       items: granted.length ? granted : units,
-      named: granted.length > 0,
+      rebuild,
+      named: granted.length > 0 || Boolean(protectedWait),
+      mandatory: policy.waitForRequiredCI,
+      grant: granted.length > 0,
       selected,
     });
     if (held) {
@@ -370,32 +321,64 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
   return false;
 }
 
+/** A red base pauses the lane before the candidate's result is acted on.
+ * @param {CheckReader} read - Protected CI reader
+ * @param {Lane} lane - Current queue
+ * @param {string} base - Exact base commit
+ * @returns {Promise<boolean>} Whether protected CI passed on the base */
+async function baseReady(read, lane, base) {
+  try {
+    return await read(base);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.startsWith('Required CI failed')
+    ) {
+      lane.paused = true;
+      throw conflict(`Base ${error.message}`);
+    }
+    throw error;
+  }
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
- * @param {Lane} lane - Protected branch
- * @param {Entry} entry - Tested candidate
+ * @param {QueuePosition} work - Tested candidate and protected branch
+ * @param {boolean|RequiredCIFailed} [outcome] - Missing reports or a definitive failure already read
  * @returns {Promise<boolean>}
  * True only when the current candidate has the required positive checks.
  */
-export async function ciReady(ctx, project, lane, entry) {
-  const ready = await checkReader(ctx, project, lane.base);
+export async function ciReady(ctx, project, { lane, entry }, outcome = false) {
   const policy = await policyFor(ctx, project);
-  if (policy.pauseOnRedBase && entry.base) {
-    try {
-      const green = await ready(entry.base);
-      if (!green) {
-        return false;
+  const base = policy.pauseOnRedBase ? entry.base : undefined;
+  try {
+    if (base || !outcome) {
+      const read = await checkReader(ctx, project, lane.base);
+      if (base) {
+        const green = await baseReady(read, lane, base);
+        if (!green) {
+          return false;
+        }
       }
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message.includes('Required CI failed')
-      ) {
-        lane.paused = true;
-        throw conflict(`Base ${error.message}`);
+      if (!outcome) {
+        const candidate = entry.candidate ?? '';
+        return await read(candidate, false, undefined, {
+          observe: observeChecks(lane, entry, { candidate, clock: ctx.clock }),
+        });
       }
-      throw error;
     }
+  } catch (error) {
+    if (
+      !lane.paused &&
+      transient(error) &&
+      keepMissingCheckWait(entry, ctx.clock)
+    ) {
+      return false;
+    }
+    throw error;
   }
-  return ready(entry.candidate ?? '');
+  if (outcome instanceof Error) {
+    throw outcome;
+  }
+  return false;
 }

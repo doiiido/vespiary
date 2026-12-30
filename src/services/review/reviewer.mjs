@@ -1,5 +1,6 @@
 import { effort as level } from '#config/effort.mjs';
 import { providerId } from '#config/fields.mjs';
+import { identity } from '#git/queue/model-identity.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 import { roleProblem } from '#providers/roles.mjs';
@@ -85,16 +86,17 @@ async function runnable(deps, nodes, offered) {
     );
 }
 
-/** A policy retry leaves availability to lease routing and only checks a pin.
+/** A policy retry or a mere preference for a non-writer leaves availability to
+ * lease routing and only checks a pin.
  * @param {Pick<Context, 'deps'|'project'|'work'>} ctx - Child job routing
  * @param {string|null} node - Child job affinity
- * @param {{refused:boolean,offered:boolean}} options - Kind of retry
+ * @param {{leased:boolean,offered:boolean}} options - Kind of selection
  * @returns {Promise<(provider: ReturnType<typeof providerId.parse>) => Promise<boolean>>}
  * Whether a provider fits the child
  */
-async function providerFit(ctx, node, { refused, offered }) {
+async function providerFit(ctx, node, { leased, offered }) {
   const { deps, project, work } = ctx;
-  if (refused) {
+  if (leased) {
     const labels = [...work.labels, ...project.labels];
     return async provider => {
       if (!node) {
@@ -114,58 +116,89 @@ async function providerFit(ctx, node, { refused, offered }) {
  * @param {Context} ctx - Current work
  * @param {Round|undefined} prior - Original reviewer
  * @param {string|null} node - Child job affinity
- * @param {boolean} [offered] - Skip providers that runners last reported unavailable
+ * @param {{offered?:boolean,choice?:{eligible:(model:string|undefined)=>boolean,first:string,preference:boolean}}} [options] - Skip providers that runners last reported unavailable, and queue fix constraints
  * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model?: string | null, effort?:
- * z.infer<typeof level> | null, accountId?: string } | undefined>} A reviewer
+ * z.infer<typeof level> | null, accountId?: string | null } | undefined>} A reviewer
  * independent of the prior one, if configured. */
 export async function reviewer(
-  { deps, project, work, refused },
+  ctx,
   prior,
   node,
-  offered = false
+  { offered = false, choice } = {}
 ) {
-  if (!prior && !refused) {
+  const { deps, project, work, refused, policy } = ctx;
+  if (![prior, refused, choice].some(Boolean)) {
     return;
   }
   const swarm = await deps.settings.get('swarm');
   const providers = await deps.settings.get('providers');
   const accounts = await deps.accounts.list();
-  const specs = reviewCandidateSpecs({ swarm, providers }, accounts);
-  const excluded = refused && refusedTargets(refused);
+  const candidates = reviewCandidateSpecs({ swarm, providers }, accounts);
+  const specs = new Set([...(choice ? [choice.first] : []), ...candidates]);
   const fits = await providerFit({ deps, project, work }, node, {
-    refused: Boolean(refused),
+    leased: [refused, choice?.preference].some(Boolean),
     offered,
   });
+  const rules = {
+    settings: { swarm, providers },
+    overrides: project.providerOverrides,
+    accounts,
+    node,
+    fits,
+    prior,
+    excluded: refused && refusedTargets(refused),
+    eligible: choice?.eligible,
+  };
   for (const spec of specs) {
-    const target = fallbackTarget(
-      { swarm, providers },
-      project.providerOverrides,
-      spec,
-      node
-    );
-    const provider = providerId.parse(target.provider);
-    if (accounts.some(account => account.provider === provider)) {
-      const available = await deps.accounts.candidates(provider);
-      if (!available.length) {
-        continue;
-      }
-    }
-    const { model, effort, problem } = target;
-    if (
-      problem ||
-      !reviewModel(prior, excluded, providers, { provider, model })
-    ) {
-      continue;
-    }
-    const compatible = await fits(provider);
-    if (compatible) {
-      return { provider, model, effort: level.parse(effort) };
+    const found = await usableTarget(deps, spec, rules);
+    if (found) {
+      // The configured reviewer keeps its effort.
+      const own = spec === choice?.first;
+      return own ? { ...found, effort: policy.reviewer?.effort } : found;
     }
   }
-  if (prior && !refused) {
+  if (prior && ![refused, choice].some(Boolean)) {
     return sameModel(deps, providers, prior, fits);
   }
 }
+
+/** @typedef {{settings:Parameters<typeof fallbackTarget>[0],overrides:Parameters<typeof fallbackTarget>[1],accounts:{provider:string}[],node:string|null,fits:Awaited<ReturnType<typeof providerFit>>,prior:Round|undefined,excluded:ReturnType<typeof refusedTargets>|undefined,eligible:((model:string|undefined)=>boolean)|undefined}} Selection */
+
+/** @param {Context['deps']} deps - Services
+ * @param {string} spec - Provider and optional model
+ * @param {Selection} rules - What a reviewer has to satisfy
+ * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model: string | null, effort: z.infer<typeof level> | null } | undefined>} The target, if it may review */
+async function usableTarget(deps, spec, rules) {
+  const { settings, overrides, accounts, node, fits } = rules;
+  const target = fallbackTarget(settings, overrides, spec, node);
+  const provider = providerId.parse(target.provider);
+  if (accounts.some(account => account.provider === provider)) {
+    const available = await deps.accounts.candidates(provider);
+    if (!available.length) {
+      return;
+    }
+  }
+  const { model, effort, problem } = target;
+  const { prior, excluded, eligible } = rules;
+  if (
+    problem ||
+    !writerFree(eligible, provider, model) ||
+    !reviewModel(prior, excluded, settings.providers, { provider, model })
+  ) {
+    return;
+  }
+  const compatible = await fits(provider);
+  if (compatible) {
+    return { provider, model, effort: level.parse(effort) };
+  }
+}
+
+/** @param {((model:string|undefined)=>boolean)|undefined} eligible - Queue writer constraint
+ * @param {string} provider - Candidate provider
+ * @param {string|null} model - Candidate model
+ * @returns {boolean} Whether the model wrote none of the work */
+const writerFree = (eligible, provider, model) =>
+  !eligible || eligible(identity(model ? `${provider}:${model}` : provider));
 
 /**
  * @param {Round|undefined} prior - Original reviewer for a dispute or triage

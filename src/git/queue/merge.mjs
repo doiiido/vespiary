@@ -10,7 +10,7 @@ import { branchWarning } from '#services/work-base.mjs';
 
 import { landingRange } from './batch.mjs';
 import { needsReconciliation } from './edit-entry.mjs';
-import { effortsOf } from './entry-work.mjs';
+import { asRepairing, effortsOf } from './entry-work.mjs';
 import { endGrant } from './landing-approval.mjs';
 import { leaseKey } from './lease.mjs';
 import {
@@ -126,6 +126,7 @@ export async function lanes(ctx) {
           unchanged: unchanged(e, policy),
           ...changes.get(e.id),
           ...efforts.get(e.id),
+          ...asRepairing(e, efforts.get(e.id)),
         })),
         scope: grantScope(lane, false),
         waitingScope: grantScope(lane, true),

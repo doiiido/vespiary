@@ -173,6 +173,10 @@ failed** change all of it in one request after one confirmation. Entries that ne
 also show in Active and are not part of it, and **Retry all** leaves out work whose fix is still
 open. The CLI has the same two commands for a project.
 
+A failed entry whose fix or repair is queued or running is not listed as failed: it shows in Active
+as `repairing`, in the dashboard, the CLI and the API, and the two commands above leave it alone. It
+returns to Failed if that work ends without success.
+
 ```sh
 vespiary merge-queue retry-failed demo --base main
 vespiary merge-queue remove-failed demo --base main
@@ -334,6 +338,14 @@ member at fault runs alone, or every member does if the queue cannot tell.
 
 ## Repair failed checks
 
+When only commit message checks fail, the queue can rebuild a candidate once without
+a model, even with no agent repair attempts. It recognizes local commands and required
+GitHub checks named for commit messages, commit subjects, Conventional Commits or
+commitlint. It tries
+Conventional Commits for plain generated subjects and runs the project checks again.
+A second failure stops the entry. A check hidden inside a general test command
+follows the usual repair policy.
+
 Set `gateRepairAttempts` from 1 to 5 to let an agent repair work that fails the project
 checks. The default is 0, which parks the entry. Only new failures that the check jobs
 report start a repair. If `allowBaselineFailures` is false and the target fails one of the
@@ -456,9 +468,16 @@ entry. The queue cannot confirm that it landed.
 
 Before each push the leader repeats the comparison for the candidate, including one that only
 fast-forwards the target. Only files whose exact result had a lightweight review may differ. A
-rebase may contain only commits with the author, date and subject of a reviewed commit, in the
-same order, and without such a review each one must make the same change as its original. It may
+rebase must preserve the author, date and order of the reviewed commits. Without such
+a review each commit must make the same change as its original. It may
 leave out only commits that the target already contains or that change nothing there.
+
+A rebase or squash can correct a subject Vespiary wrote, using the job's signing
+settings. The job trailer must match a job in this project that recorded creating
+that exact commit. The leader plans each replacement before checks and verifies the
+exact subjects on a rebase. Other commits keep their subjects. A candidate that
+needs a correction cannot fast-forward directly to the original branch. Keeping both
+parents preserves the original history, including its messages.
 
 ### Resolve conflicts
 
@@ -468,10 +487,19 @@ lines from the incoming work. In the resolution, **Target** and **Work** label m
 **New** marks lines found on neither side and shared lines stay unmarked. The resulting diff
 below shows what changes on the target.
 
-The queue resolves some conflicts by rule. If every conflict is one of those, it needs no
-checks. The exact result gets the lightweight review and lands. This covers both sides adding
-entries to the same Markdown list, such as a changelog. The entries of the target come first.
-Two entries that end with the same wrapped line still count as a conflict.
+When both sides add complete entries to the same Markdown list, such as a changelog,
+the queue keeps the target entries first. If these are the only conflicts, all in existing
+regular non-executable files, and the result matches the reviewed change, it needs no
+lightweight review. Configured checks and landing approvals still apply. The queue checks
+each rebased commit and verifies the reviewed change again before pushing.
+Conflicting entries that contain link or image reference definitions still need
+lightweight review because definitions can affect references elsewhere in the file.
+Lightweight review also applies when the combined document changes how a link or image
+reference resolves on either side, even if its definition is outside the conflict.
+
+Two entries that end with the same wrapped line still count as a conflict. Other rule
+resolutions, including ones alongside list additions, still go to lightweight review.
+The queue can apply its rules even when the project has no checks.
 
 An agent can write the text for other conflicts, but only if the project has checks to test it.
 Without any, the entry stops and names the files, for example **Conflicts with main in
@@ -540,7 +568,7 @@ than 15 minutes for a slot, check model availability and retry integration.
 Replies over 16,000 characters or 32,000 reported output tokens fail verification.
 
 For a rebase the queue compares every commit as well as the complete result, because each
-commit lands. Unless lightweight review is disabled, a result that differs or had a conflict
+commit lands. Unless lightweight review is disabled, a result that differs or had a conflict beyond verified list additions
 needs an exact `APPROVED` verdict from a read-only worker. It receives the reviewed change, the
 later changes of the target and the result for each of these files. Configured checks run on
 the target and the candidate as usual. The audit links the original review to the tested SHA.
@@ -549,6 +577,11 @@ the target and the candidate as usual. The audit links the original review to th
 equivalent patches without conflicts and to the exact commit the lightweight review
 approved. With that review disabled, conflict repairs need a decision. Set `autoLandAfterRepair` to false to
 require one for every repair.
+
+For a queue fix, review autopilot prefers the configured reviewer if its model differs
+from every writer in the fix rounds, including helpers. Otherwise it looks through configured
+fallbacks, available accounts and preferred models. An explicit reviewer account stays pinned.
+If there is no suitable alternative, the usual reviewer can still review the fix.
 
 A standing grant takes the result of a queue fix job, or of its later rounds, only if
 `autoLandAfterRepair` is on, the project has `checks` and usage shows that the reviewer
@@ -566,7 +599,9 @@ appears once the target, the settings or a new attempt could change the outcome.
 
 ## Authorize landing
 
-With per-entry approval, independent work can pass an entry or batch waiting for a person.
+In every approval mode, independent work can pass an entry or batch waiting for a person.
+The request stays visible. When an owner approves, the entry resumes at its original place.
+A landing already in progress finishes first.
 The queue builds that work on the current target, discarding any preparation based on the
 unapproved commit. A conflict repair stays with the candidate it was prepared against.
 Dependencies still have to land first. Several requests can be open at
@@ -680,10 +715,28 @@ approvals too. This needs:
   protection, branch rules, check runs and statuses,
 - a target branch with at least one required status check in classic protection or an active
   ruleset, and
-- workflows that run on the branches that hold the candidates: `vespiary/*`, `vespiary-*`, or a
+- workflows that run on the branches that hold the candidates: `vespiary/**`, `vespiary-*`, or a
   job's own branch when the queue lands it as it is.
 
-While a check has not reported or still runs, or GitHub does not answer for now, the entry waits
+When you give a grant, Alerts names any required check without a retained candidate report.
+The queue keeps a bounded history of reports, including checks that were optional when they
+reported, and can also check an existing candidate. This warning is advisory. Landing with
+the grant requires fresh passing results for the exact commit.
+
+If other checks appear but a required check is absent, or no checks appear for five minutes,
+the row names the missing check. The queue raises one alert while the branch has this problem
+and lets independent work pass. Configure the workflow to run on pushes to both
+`vespiary/**` and `vespiary-*`, including when it already runs on pull requests and pushes to
+the target. The queue checks again. Once the check reports, an individual approval can land
+with a pending protected check when protected CI is optional. Selected GitHub checks still
+need to pass. If the branch loses its last required check, the standing approval falls back
+to an owner decision.
+The alert keeps naming the missing check if GitHub temporarily stops answering. It closes
+when the queue is disabled, the branch is removed from its targets, or a batch switches to
+a different tested commit. Under mandatory CI,
+a reported failure takes precedence over waiting for another check to report.
+
+While a reported check still runs or GitHub does not answer for now, the entry waits
 and its row says so. You can approve it yourself in the meantime. After 30 minutes the queue also
 files the landing request, unless `waitForRequiredCI` is set. The standing approval still lands the
 entry if the checks pass before anybody answers. Any other answer to a landing request of a job than
