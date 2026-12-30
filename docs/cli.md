@@ -30,6 +30,17 @@ Previewing leaves the session available to authorize the grant.
 With `grant --include-waiting`, pass `--review-keys` with the comma-separated keys from the
 preview to select which waiting reviews the grant covers. Use the preview's `waitingScope`.
 
+To accept the listed findings on one reviewed commit, sign in with an owner passkey after
+the request appears. Within five minutes, supply the session and the displayed reference.
+This files follow-ups and submits the commit for checks. Acceptances recorded by earlier
+versions cannot be queued. Request a fresh review for them.
+
+```sh
+vespiary approvals approve ABCD --land-as-is --url https://dashboard.example --session -
+```
+
+For `--land-as-is`, supply the approval ID or its reference in any case.
+
 To approve several individual landings, use the listed `decisionRef` values.
 
 ```sh

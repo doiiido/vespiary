@@ -788,11 +788,30 @@ export const RetriedReview = {
 };
 
 /** @type {StoryObj} */
+export const OwnerAccepted = {
+  render: () =>
+    loop('approved', {
+      counts: [1],
+      reviewId: 'j_review',
+      ownerDecision: 'ap_example',
+      ownerAcceptanceConfirmed: true,
+    }),
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByText(/The owner accepted the findings/)
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Request a fresh review' })
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj} */
 export const FindingsAccepted = {
   render: () =>
     html`<${AutopilotBadge}
         job=${{ autopilot: { status: 'approved', round: 1, limit: 3, counts: [1], trend: 'flat' } }}
-      />${loop('approved', { counts: [2, 1], reviewId: 'j_review' })}`,
+      />${loop('approved', { counts: [2, 1], reviewId: 'j_review', ownerDecision: 'ap_legacy_socket', ownerAcceptanceConfirmed: false })}`,
   play: async ({ canvas }) => {
     await expect(canvas.queryByText(/ready to land/)).toBeNull();
     await expect(

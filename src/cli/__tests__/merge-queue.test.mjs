@@ -299,6 +299,15 @@ it('sends an owner session only to the selected dashboard for grants and waiting
       review,
     ],
     ['approvals', 'bulk-decide', 'land', 'ONE', 'TWO'],
+    [
+      'approvals',
+      'bulk-decide',
+      'review',
+      'ONE',
+      'TWO',
+      '--review-choice',
+      'land',
+    ],
   ]) {
     const result = await cli([...command, ...args], {
       stdin: 'fake-session\n',
@@ -315,6 +324,7 @@ it('sends an owner session only to the selected dashboard for grants and waiting
       reviewKeys: [review],
     },
     { action: 'land', ids: ['ONE', 'TWO'] },
+    { action: 'review', ids: ['ONE', 'TWO'], reviewChoice: 'land' },
   ]);
 });
 
@@ -420,3 +430,50 @@ it('previews waiting reviews only for the owner who can grant them', async test 
     await server.close();
   }
 });
+
+for (const ref of ['ONE', 'one', 'ap_0123456789abcdefghjkmn']) {
+  it(`confirms approval ${ref} with the canonical short reference`, async () => {
+    const path = `/api/v1/approvals/${ref}`;
+    /** @type {[string|undefined,string|undefined][]} */
+    const calls = [];
+    await using http = createServer(async (request, response) => {
+      assert.match(String(request.headers.cookie), /fake-session/);
+      calls.push([request.method, request.url]);
+      response.writeHead(200, { 'content-type': 'application/json' });
+      if (request.method === 'POST') {
+        const parts = [];
+        for await (const part of request) {
+          parts.push(part);
+        }
+        assert.deepEqual(JSON.parse(Buffer.concat(parts).toString()), {
+          reviewChoice: 'land',
+          confirm: 'ONE',
+        });
+      }
+      response.end('{"ref":"ONE","summary":"Review needs a decision"}');
+    });
+    http.listen(0, '127.0.0.1');
+    await once(http, 'listening');
+    const address = http.address();
+    assert.ok(address && typeof address === 'object');
+    const result = await cli(
+      [
+        'approvals',
+        'approve',
+        ref,
+        '--land-as-is',
+        '--url',
+        `http://127.0.0.1:${address.port}`,
+        '--session',
+        '-',
+      ],
+      { stdin: 'fake-session\n' }
+    );
+    assert.equal(result.code, 0, result.stderr);
+    assert.doesNotMatch(result.stdout, /fake-session/);
+    assert.deepEqual(calls, [
+      ['GET', path],
+      ['POST', `${path}/approve`],
+    ]);
+  });
+}
