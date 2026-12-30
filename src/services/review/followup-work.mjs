@@ -3,7 +3,7 @@ import { sqlList } from '#store/sql.mjs';
 
 /** @import {ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
-/** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,followups:boolean,dismissed:boolean,updatedAt:number}} Work */
+/** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,landedHeads:Map<string,string>,followups:boolean,dismissed:boolean,updatedAt:number}} Work */
 
 /** Reporters kept per record. Only one that still has a future matters. */
 const REPORTERS = 20;
@@ -167,6 +167,17 @@ function ending(root, ids, queue) {
   }
 }
 
+/** @param {Row} row - Work item
+ * @returns {boolean} Whether the host confirms this exact commit merged */
+export function pullLanded(row) {
+  const { commit, pullRequest } = fromJson(row.metadata, {});
+  return Boolean(
+    commit &&
+    pullRequest?.state === 'merged' &&
+    pullRequest.mergedHead === commit
+  );
+}
+
 /** Find out what became of work items, by the job ID of their first round.
  * Deleted jobs are left out: nothing is known about them.
  * @param {ServiceDeps} deps - Services
@@ -202,23 +213,29 @@ export async function workStates(deps, roots) {
       members.map(row => row.id),
       queue
     );
-    const done = members.some(
+    const rootData = fromJson(root.review_data, {});
+    const landedMembers = members.filter(
       row =>
         landed.has(row.id) ||
-        fromJson(row.review_data, {}).landed === true ||
-        fromJson(row.metadata, {}).pullRequest?.state === 'merged'
+        pullLanded(row) ||
+        (rootData.landedHead &&
+          rootData.landedHead === fromJson(row.metadata, {}).commit)
     );
     const pending = reason ? 'ended' : 'active';
     const canLand = members.some(
       row => queue.live.has(row.id) || queue.approved.has(row.id)
     );
     works.set(id, {
-      state: done ? 'landed' : pending,
+      state:
+        landedMembers.length || rootData.landed === true ? 'landed' : pending,
+      landedHeads: new Map(
+        landedMembers.map(row => [row.id, fromJson(row.metadata, {}).commit])
+      ),
       reason: reason ?? '',
       title: root.title,
       base: root.base_ref,
       finished: root.state === 'succeeded',
-      dismissed: !canLand && fromJson(root.review_data, {}).dismissed === true,
+      dismissed: !canLand && rootData.dismissed === true,
       updatedAt: Number(root.updated_at),
       followups: fromJson(root.metadata, {}).followups === true,
     });

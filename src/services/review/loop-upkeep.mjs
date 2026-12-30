@@ -1,19 +1,14 @@
-import { fromJson } from '#store/columns.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
 import { ALERT_VIEWS, endAlerts } from '../alert-lifecycle.mjs';
 import { reviewGrants } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';
-import { latestReview } from '../merge-policy.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { fileRemaining, hasUnfiledFindings } from './followup-filing.mjs';
-import { loopQueue } from './followup-work.mjs';
-import {
-  freshAfterLoop,
-  manualCutoff,
-  transition,
-  withdrawOwnerRequest,
-} from './state.mjs';
+import { loopQueue, pullLanded } from './followup-work.mjs';
+import { recovery } from './loop-replaced.mjs';
+import { manualCutoff, transition, withdrawOwnerRequest } from './state.mjs';
 
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Deps,Series} from './autopilot.mjs' */
@@ -41,10 +36,18 @@ const reasons = {
 /** @param {Deps} deps - Services
  * @returns {Promise<Row[]>} Loops that wait for a person, or whose alert does */
 async function waitingLoops({ store }) {
+  const outcomes =
+    store.driver === 'postgres'
+      ? 'json_each(CAST(f.review_outcomes AS json))'
+      : 'json_each(f.review_outcomes)';
   const rows = await store.all(
     `SELECT * FROM jobs WHERE review_status IN ${sqlList(halted)} OR
      (review_status IN ${sqlList(over)} AND id IN (
        SELECT subject_id FROM events WHERE ${ALERT_VIEWS.open} AND subject_kind='job'
+     )) OR (review_status='approved' AND id IN (
+       SELECT verdict.key FROM review_followups f CROSS JOIN ${outcomes} AS verdict
+       WHERE f.duplicate=0 AND f.dismissed_at IS NULL AND f.issue_url IS NULL AND f.export_started_at IS NULL
+       AND verdict.value->>'status'='fixed'
      )) ORDER BY id`,
     [...halted, ...over]
   );
@@ -103,7 +106,8 @@ async function replacements({ store }, loops) {
      SELECT r.related_id, MAX(j.created_at) AS at FROM replacements r
      JOIN jobs j ON j.id=r.job_id
      JOIN jobs original ON original.id=r.related_id AND original.project_id=j.project_id
-     WHERE j.kind='agent' AND j.review_root IS NULL AND j.state NOT IN ('failed','cancelled','parked')
+     WHERE j.kind='agent' AND j.review_root IS NULL AND j.followup_wait_for IS NULL
+       AND j.state NOT IN ('failed','cancelled','parked')
      GROUP BY r.related_id`,
     ids
   );
@@ -153,10 +157,7 @@ function outcomeOf(
    */
   const later = times =>
     rounds.some(row => (times.get(String(row.id)) ?? 0) >= since);
-  const merged = rounds.some(
-    row => fromJson(row.metadata, {}).pullRequest?.state === 'merged'
-  );
-  if (later(landed) || (merged && !again)) {
+  if (later(landed) || (!again && rounds.some(pullLanded))) {
     return 'landed';
   }
   if (
@@ -209,13 +210,13 @@ function writtenBy(row) {
 
 /** @param {Loop} loop - Waiting loop
  * @returns {Site|undefined} Its last commit, if it changed anything */
-function siteOf({ root, rounds }) {
+function siteOf({ root, rounds, data }) {
   const last = rounds.findLast(row => {
     const { commit, baseCommit } = fromJson(row.metadata, {});
     return commit && commit !== baseCommit;
   });
-  const { commit } = fromJson(last?.metadata, {});
-  if (!commit) {
+  const commit = data.approvedSha ?? fromJson(last?.metadata, {}).commit;
+  if (!commit || commit === data.landedHead) {
     return;
   }
   return {
@@ -226,50 +227,86 @@ function siteOf({ root, rounds }) {
   };
 }
 
+/** @param {Series} data - Series that ends
+ * @param {Outcome} outcome - What became of it */
+function explain(data, outcome) {
+  if (outcome === 'landed') {
+    data.reason = landedReason;
+    data.landed = true;
+  }
+  if (['unchanged', 'reviewed', 'queued'].includes(outcome)) {
+    data.reason = reasons[/** @type {keyof typeof reasons} */ (outcome)];
+  }
+}
+
+/** Keep the manual review eligible for landing after the loop stops.
+ * @param {Deps} deps - Transaction
+ * @param {unknown} id - Loop root
+ * @param {boolean} recovered - Whether a manual review replaced the loop
+ * @returns {Promise<number|null|undefined>} Cutoff to keep */
+async function keptCutoff(deps, id, recovered) {
+  if (recovered) {
+    return manualCutoff(deps, String(id));
+  }
+}
+
+/** Close the alert of a finished loop, keeping the landed commit if seen.
+ * @param {Deps} deps - Transaction
+ * @param {Row} root - Finished loop
+ * @param {Outcome} outcome - What became of it
+ * @param {Series|''|undefined} data - Series to save */
+async function settleOver(deps, root, outcome, data) {
+  if (data) {
+    await deps.store.run('UPDATE jobs SET review_data=? WHERE id=?', [
+      toJson(data),
+      root.id,
+    ]);
+  }
+  await endAlerts(
+    deps,
+    {
+      kind: 'review.autopilot',
+      jobId: String(root.id),
+      status: String(root.review_status),
+    },
+    reasons[/** @type {keyof typeof reasons} */ (outcome)]
+  );
+}
+
 /** @param {Deps} deps - Transaction
  * @param {Loop} loop - Loop as judged
- * @param {Outcome} outcome - What became of it */
-async function end(deps, { root }, outcome) {
+ * @param {Outcome} outcome - What became of it
+ * @param {string} [landedHead] - Exact commit observed on the target */
+async function end(deps, { root }, outcome, landedHead) {
   const { review_status: before } = root;
-  if (outcome !== 'review cancelled' && over.includes(before)) {
-    await endAlerts(
-      deps,
-      { kind: 'review.autopilot', jobId: root.id, status: before },
-      reasons[outcome]
-    );
-    return;
-  }
   const row = await lockJob(deps, String(root.id));
   if (
     row.review_status !== root.review_status ||
-    row.review_data !== root.review_data
+    toJson(row.review_data) !== toJson(root.review_data)
   ) {
     return;
   }
   /** @type {Series} */
   const data = fromJson(row.review_data, { workId: row.id, history: [] });
+  if (landedHead) {
+    data.landedHead = landedHead;
+  }
+  if (outcome !== 'review cancelled' && over.includes(before)) {
+    await settleOver(deps, root, outcome, landedHead && data);
+    return;
+  }
   data.history ??= [];
   if (outcome !== 'review cancelled') {
     await withdrawOwnerRequest(deps, data);
     delete data.pausedFrom;
     delete data.reason;
   }
-  if (outcome === 'landed') {
-    data.reason = landedReason;
-    data.landed = true;
-  }
   const recovered = outcome === 'reviewed' || outcome === 'queued';
-  if (outcome === 'unchanged' || recovered) {
-    data.reason = reasons[outcome];
-  }
+  explain(data, outcome);
   if (outcome === 'landed' || outcome === 'superseded') {
     await preserveFindings(deps, row, data, outcome);
   }
-  // Keep the manual review eligible for landing after this transition.
-  let cutoff;
-  if (recovered) {
-    cutoff = await manualCutoff(deps, row.id);
-  }
+  const cutoff = await keptCutoff(deps, row.id, recovered);
   const status = ['landed', 'unchanged', 'queued', 'reviewed'].includes(outcome)
     ? 'stopped'
     : outcome;
@@ -347,60 +384,22 @@ export async function endFinishedLoops(deps, inspect, recover) {
       await deps.tx.run(() => end(deps, loop, outcome));
     }
   }
-  const found = await inspect([...open].flatMap(loop => siteOf(loop) ?? []));
+  const sites = [...open].flatMap(loop => siteOf(loop) ?? []);
+  const found = await inspect(sites);
+  const landedHeads = new Map(
+    sites.filter(({ id }) => found.has(id)).map(({ id, head }) => [id, head])
+  );
   for (const loop of open) {
-    const outcome = found.has(String(loop.root.id))
-      ? 'landed'
-      : outcomes.get(loop);
+    const head = landedHeads.get(String(loop.root.id));
+    const outcome = head ? 'landed' : outcomes.get(loop);
     if (outcome) {
-      await deps.tx.run(() => end(deps, loop, outcome));
+      await deps.tx.run(() => end(deps, loop, outcome, head));
     } else if (loop.root.review_status === 'stuck') {
       try {
         await recover(String(loop.root.id));
       } catch (err) {
         deps.log.warn({ err, jobId: loop.root.id }, 'Could not retry a review');
       }
-    }
-  }
-}
-
-/** Check only the current work of a stuck loop. A prior round's approval
- * says nothing about a fix made since then.
- * @param {Deps} deps - Services
- * @param {Loop} loop - Stuck series
- * @param {Awaited<ReturnType<typeof loopQueue>>['heads']} heads - Active entries
- * @returns {Promise<'queued'|'reviewed'|undefined>} What replaced the loop */
-async function recovery(deps, { root, data, rounds }, heads) {
-  const id = data.workId ?? root.id;
-  const row = rounds.find(
-    item => item.id === id && item.project_id === root.project_id
-  );
-  if (!row) {
-    return;
-  }
-  const work = toJob(row);
-  const head = work.metadata.commit;
-  if (!head) {
-    return;
-  }
-  const entry = heads.get(id);
-  if (
-    entry &&
-    entry.project === work.projectId &&
-    entry.head === head &&
-    entry.reviewedAt >= Number(root.review_cutoff_at ?? root.updated_at)
-  ) {
-    return 'queued';
-  }
-  const review = await latestReview(deps, id);
-  if (
-    review?.state === 'succeeded' &&
-    review.metadata.verdict === 'APPROVED' &&
-    review.metadata.reviewedSha === head
-  ) {
-    const fresh = await freshAfterLoop(deps, toJob(root), work, review);
-    if (fresh) {
-      return 'reviewed';
     }
   }
 }

@@ -165,8 +165,14 @@ missing tests and findings nobody can reach. A later round can still fix those.
   as a known problem of its project. Open it in **Projects** or use
   `vespiary followups ls --for checks`.
 
-A project has one record per class, file and symbol. Another report of the same
-place, from any work item, updates its text and raises its count. The highest
+A project tracks a finding by class, file and symbol. A reviewer might name
+a function in one report and a field inside it in another. For open findings
+and fixes waiting to land, those reports share a record when the source, class,
+file, component and enclosing function match and the reports give both the
+same suggestion and the same prose reproduction steps. Reports that name
+sibling fields must name both fields in the reproduction steps. Distinct
+findings in one review keep separate cards.
+Another work item reporting it updates the text and raises the count. The highest
 severity any report gave stays. If you dismissed it or exported it as an issue,
 it stays off the list until a report is more severe than the one you saw. A
 report from work that read personal notes never replaces the text of a record
@@ -208,6 +214,18 @@ decide: critical and high severity security, data loss, lost draft and upgrade
 problems, and questions an agent asked. Fix it with an agent, with a note if
 you like, or dismiss it to accept it. The sidebar and Overview count only these. A review loop that
 waits for a decision is not a follow-up: **Needs you** links to **Review loops** when there are any.
+
+The finding appears first on the card. Under **For agents**, choose **Job queued**
+to see the fix job and its status. A repeat report stays with that job. If the
+fix's own review still reports the defect, the same card returns to the open
+list when the branch lands.
+
+**Fix with an agent** adds a separate case in the same function to a fix that
+has yet to start. Once the job is running, the next job waits for it and
+continues from its branch. A waiting job uses the final commit once automatic
+review releases the branch. If you request a continuation while an automatic
+review controls the branch, try again after it finishes. Queue cases with
+different continuation sources separately. Each case keeps its own outcome.
 
 **For agents** has the rest. **Clean up** queues one job for up to 20 related
 follow-ups of a project. The job checks each one against the target, closes what
