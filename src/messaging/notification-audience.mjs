@@ -59,6 +59,15 @@ const approvalAccess = async ({ services, clock }, message) => {
   }
 };
 
+/** A blocker asks only those who can answer it.
+ * @param {OutboundMessage} input - Stored project delivery
+ * @returns {string} What a reader of the project needs to receive it
+ */
+const readerPermission = ({ requestId, requiredPermission }) =>
+  requestId
+    ? 'request.answer'
+    : (requiredPermission ?? 'notifications.receive:activity');
+
 /**
  * @param {HubDeps} deps - Current resources
  * @param {OutboundMessage} input - Stored delivery
@@ -95,7 +104,7 @@ const accessOf = async (deps, input) => {
       event: {
         permission: input.ownerOnly
           ? 'instance.owner'
-          : (input.requiredPermission ?? 'notifications.receive:activity'),
+          : readerPermission(input),
         resource: projectResource(project),
       },
     };

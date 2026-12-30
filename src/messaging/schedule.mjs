@@ -1,6 +1,5 @@
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
 import {
-  ATTENTION_WARNING_INTERVAL,
   DAILY_NOTIFICATION_TIME,
   REMINDER_BACKOFF_CAP_MINUTES,
 } from '#web/lib/notification-defaults.mjs';
@@ -69,19 +68,18 @@ export const frequencyFor = (
   );
 };
 
+/** What asks a person to act or is addressed to them. */
+const ASKED = new Set(['approvals', 'questions', 'messages']);
+
 /** @param {Pick<OutboundMessage,'category'|'presets'>} message - Notice
  * @param {MessagingSettings['progress']['level']} level - Base schedule
  * @returns {string} The frequency before overrides
  */
 const presetFrequency = (message, level) => {
-  const attention = level === 'attention';
-  if (message.category === 'brief') {
-    return attention ? 'never' : 'daily';
+  if (level === 'attention') {
+    return ASKED.has(message.category ?? '') ? 'immediate' : 'never';
   }
-  if (message.category === 'warnings' && attention) {
-    return ATTENTION_WARNING_INTERVAL;
-  }
-  return routine(message, level);
+  return message.category === 'brief' ? 'daily' : routine(message, level);
 };
 
 /** @param {HubDeps} deps - Current time and instance zone

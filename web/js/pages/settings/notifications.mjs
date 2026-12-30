@@ -4,7 +4,6 @@ import { SelectField } from '../../components/fields/select-field.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { html } from '../../lib/html.mjs';
 import {
-  ATTENTION_WARNING_INTERVAL,
   DAILY_NOTIFICATION_TIME,
   REMINDER_BACKOFF_CAP_MINUTES,
 } from '../../lib/notification-defaults.mjs';
@@ -94,8 +93,8 @@ export const NotificationFields = ({ draft }) => {
     ${
       progress.level === 'attention' &&
       html`<p class="muted">
-        By default, warnings arrive in a digest. Repeats of the same warning
-        share one line.
+        Chat sends only approvals, questions, direct messages and mentions until
+        you turn on more. That includes the daily brief.
       </p>`
     }
     <div class="form-grid">
@@ -158,7 +157,11 @@ const Timing = ({ draft }) => {
         type="time"
         label="Daily brief at"
         value=${progress.dailyBrief ?? ''}
-        hint=${`Clear to turn off the overview. Once-a-day rules then use ${DAILY_NOTIFICATION_TIME}.`}
+        hint=${
+          attention
+            ? `Set the Daily brief rule above to receive it. Clear to turn it off. Once-a-day rules then use ${DAILY_NOTIFICATION_TIME}.`
+            : `Clear to turn off the overview. Once-a-day rules then use ${DAILY_NOTIFICATION_TIME}.`
+        }
         onInput=${(/** @type {string} */ next) => draft.set('progress.dailyBrief')(next || null)}
       />
       <${TextField}
@@ -196,12 +199,7 @@ const inherited = (key, id, notifications, level) => {
   if (level !== 'attention') {
     return `Use ${level} preset`;
   }
-  if (key === 'warnings') {
-    return `Default · Digest after ${Number.parseInt(ATTENTION_WARNING_INTERVAL, 10)} minutes`;
-  }
-  return ['approvals', 'questions', 'errors', 'failed', 'messages'].includes(
-    key
-  )
+  return ['approvals', 'questions', 'messages'].includes(key)
     ? 'Default · Immediately'
     : 'Default · Never';
 };

@@ -794,8 +794,8 @@ export const Notifications = {
     await userEvent.type(reminders, '60');
     const target = await canvas.findByLabelText('Send to');
     await expect(
-      canvas.getByRole('option', { name: 'Default · Digest after 60 minutes' })
-    ).toBeInTheDocument();
+      canvas.getAllByRole('option', { name: 'Default · Never' }).length
+    ).toBeGreaterThan(0);
     await expect(canvas.getByLabelText('Daily brief at')).toHaveValue('');
     await expect(
       canvas.getByLabelText('Daily brief at')

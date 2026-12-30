@@ -346,6 +346,8 @@ Each provider has a block. The `<id>` rows apply to every provider:
 | `messaging.web.enabled`                   | `true`                                                                          | The dashboard's own chat                                                                 |
 | `messaging.web.retentionDays`             | `90`                                                                            | Days the dashboard chat keeps messages and files                                         |
 
+Under `attention`, the daily overview also needs a `brief` rule; see
+[notification settings](messaging.md#notification-settings).
 When the overview is off, other daily items go out at 11:00. When decision reminders are on,
 attention mode doubles the gap between them after each reminder, up to 24 hours. A starting gap
 longer than 24 hours stays fixed.

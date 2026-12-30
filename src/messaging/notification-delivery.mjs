@@ -12,6 +12,7 @@ import {
 } from '#services/notifications.mjs';
 import { effectivePermissions, listensTo } from '#services/permissions.mjs';
 import { readableProjects } from '#services/read-scope.mjs';
+import { ATTENTION_WARNING_INTERVAL } from '#web/lib/notification-defaults.mjs';
 
 import { decisionTitle } from './approval-notices.mjs';
 import {
@@ -156,6 +157,21 @@ export const inboxCategory = ({ kind, severity, activity }) => {
 };
 
 /**
+ * A subscription is the person turning an entry on, so the schedule that keeps
+ * `attention` quiet for everyone else must not silence it.
+ *
+ * @param {{kind:string}} row - Inbox entry
+ * @param {string} category - Its chat category
+ * @param {string} level - Base schedule
+ * @returns {string} What a subscription does without a rule
+ */
+const subscribedFrequency = ({ kind }, category, level) =>
+  // Terms keep the saved warning rules but need immediate attention by default.
+  level === 'attention' && category === 'warnings' && kind !== 'terms'
+    ? ATTENTION_WARNING_INTERVAL
+    : 'immediate';
+
+/**
  * The chat schedule holds for a subscription too: a category set to never is
  * left out, an interval or daily rule holds entries back until one of them is
  * due, and nothing goes out in the instance's quiet hours.
@@ -173,10 +189,14 @@ const scheduled = (deps, channel, rows) => {
   const settings = deps.hub.messagingSettings();
   const ruled = rows.map(row => {
     const category = inboxCategory(row);
-    // Terms keep the saved warning rules but need immediate attention by default.
+    const fallback = subscribedFrequency(
+      row,
+      category,
+      settings.progress.level
+    );
     const frequency = frequencyFor(
       settings,
-      { category, fallback: row.kind === 'terms' ? 'immediate' : undefined },
+      { category, fallback },
       channel,
       false
     );
