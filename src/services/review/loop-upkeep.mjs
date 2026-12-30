@@ -296,8 +296,9 @@ async function preserveFindings(deps, row, data, outcome) {
 /** End the loops whose work is done, so neither they nor their alerts wait for
  * anybody.
  * @param {Deps} deps - Services
- * @param {Inspect} inspect - Reads the target branches */
-export async function endFinishedLoops(deps, inspect) {
+ * @param {Inspect} inspect - Reads the target branches
+ * @param {(id:string)=>Promise<void>} recover - Look at a stuck loop again */
+export async function endFinishedLoops(deps, inspect, recover) {
   const roots = await waitingLoops(deps);
   if (!roots.length) {
     return;
@@ -333,6 +334,12 @@ export async function endFinishedLoops(deps, inspect) {
       : outcomes.get(loop);
     if (outcome) {
       await deps.tx.run(() => end(deps, loop, outcome));
+    } else if (loop.root.review_status === 'stuck') {
+      try {
+        await recover(String(loop.root.id));
+      } catch (err) {
+        deps.log.warn({ err, jobId: loop.root.id }, 'Could not retry a review');
+      }
     }
   }
 }

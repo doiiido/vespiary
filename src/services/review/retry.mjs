@@ -1,7 +1,12 @@
+import { hash } from 'node:crypto';
+
+import { VERSION } from '#core/version.mjs';
+
+import { endAlerts } from '../alert-lifecycle.mjs';
 import { MAX_CONNECTION_REQUEUES } from '../constants.mjs';
 import { noRefusalTarget } from '../queue/refusal-targets.mjs';
 import { matchingRule, standingReasons } from '../standing-approvals.mjs';
-import { reviewStage } from './dispatch.mjs';
+import { latestPinnedReview, reviewStage } from './dispatch.mjs';
 import { escalate, requestReview, requestTriage } from './owner.mjs';
 import { retireParked, save } from './state.mjs';
 
@@ -71,6 +76,9 @@ export async function failedReview(ctx, job, round, report = round?.report) {
         return;
       }
     }
+    if (round) {
+      noteFailure(ctx, job);
+    }
     const stage = round ? 'Review infrastructure' : 'Independent triage';
     const reason = refused
       ? 'Provider declined the review under its policy.'
@@ -79,6 +87,14 @@ export async function failedReview(ctx, job, round, report = round?.report) {
   }
   data.retryAt = deps.clock.now() + 15000 * 2 ** (failures - 1);
   return save(ctx, round ? reviewStage(data) : 'triage');
+}
+
+/** @param {Context} ctx - Loop out of retries
+ * @param {Job} job - Last attempt */
+function noteFailure({ data, deps, project }, job) {
+  data.failureAt = job.finishedAt ?? deps.clock.now();
+  data.failureVersion = VERSION;
+  data.failureSetup = setupOf(project);
 }
 
 /** A job that lost its nodes ran often enough: a new one would get free retries
@@ -166,4 +182,43 @@ function recordFailure(data, job, refused, round) {
     }
   }
   return failures;
+}
+
+/** @param {Context['project']} project - Reviewed project
+ * @returns {string} The setup a review runs, to tell when somebody changed it */
+const setupOf = ({ setupCommand, reviewInstall }) =>
+  hash('sha256', JSON.stringify([setupCommand, reviewInstall]), 'hex');
+
+/** A review that never ran gets one more attempt once the daemon or the setup
+ * it failed on has changed. A newer manual review keeps the decision.
+ * @param {Context} ctx - Locked loop, stuck and neither landed nor replaced
+ * @returns {Promise<void>} Settles once the review is queued, or left alone */
+export async function recoverReview(ctx) {
+  const { data, deps, work } = ctx;
+  const last = data.history.at(-1);
+  if (
+    data.recoveryTried ||
+    !data.reason?.startsWith('Review infrastructure failed after ') ||
+    last?.verdict !== 'review failed' ||
+    last.workId !== work.id ||
+    last.head !== work.metadata.commit ||
+    work.state !== 'succeeded' ||
+    data.dismissed ||
+    (data.failureVersion === VERSION &&
+      data.failureSetup === setupOf(ctx.project))
+  ) {
+    return;
+  }
+  const latest = await latestPinnedReview(deps, work);
+  if (latest?.id !== last.reviewId || latest.metadata.parkReason === 'held') {
+    return;
+  }
+  await endAlerts(
+    deps,
+    { kind: 'review.autopilot', jobId: ctx.root.id, status: 'stuck' },
+    'Retrying after a setup or version change'
+  );
+  data.recoveryTried = true;
+  delete data.reason;
+  await requestReview(ctx, true);
 }

@@ -50,6 +50,13 @@ the same private scratch space. A PATH alias warning alone does not stop a revie
 When the job reaches its time limit, the failure names `swarm.jobTimeoutMin`.
 A SIGTERM without that diagnosis does not establish a timeout.
 
+When the reviews of a loop still could not run, its card shows when that was and on which
+version. Once a minute the leader ends loops whose work landed or was replaced. For a loop
+that is left, a change of the Vespiary version, `setupCommand` or `reviewInstall` allows one
+more review of the same commit, once per loop. A failure from before an upgrade to this
+version gets that review too. A newer manual review takes precedence. A setup change made
+while the last attempt was running does not count; request a review yourself in that case.
+
 - **Pause loop** holds queued children and future rounds. Running jobs can finish.
   Use **Resume loop** to continue. The equivalent commands are
   `vespiary jobs pause-autopilot JOB_ID` and `vespiary jobs resume-autopilot JOB_ID`.
