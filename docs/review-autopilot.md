@@ -38,6 +38,11 @@ branches free to advance.
 If a reviewer finishes but its report fails validation, the failed attempt shows why.
 The loop can retry twice with backoff on the same commit, since the failed attempt did not
 produce a usable verdict. These attempts do not count toward the review round limit.
+[Review retries](review-convergence.md) include the refusal and the files to cover.
+After the last refusal, an administrator can choose **Request a fresh review** on
+the loop. The action is not offered once that review job has been deleted. The next cleanup stops showing a stuck
+loop as waiting once a later review approves its current commit or that commit
+enters the merge queue. The loop keeps the recorded attempts.
 
 If a provider declines the prompt or output under its policy, the loop uses one
 remaining retry for another configured model. It considers swarm fallbacks, providers

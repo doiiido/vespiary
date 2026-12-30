@@ -44,7 +44,7 @@ const noIndependentModel = job =>
   Boolean(job.metadata.refusalRetryOf) &&
   job.error === noRefusalTarget;
 
-/** Retry infrastructure failures independently of the review round budget.
+/** Retry failed jobs and refused reports independently of the review round budget.
  * @param {Context} ctx - Locked work
  * @param {Job} job - Failed review
  * @param {Round} [round] - Ordinary or tie-break attempt, absent for triage
@@ -79,11 +79,7 @@ export async function failedReview(ctx, job, round, report = round?.report) {
     if (round) {
       noteFailure(ctx, job);
     }
-    const stage = round ? 'Review infrastructure' : 'Independent triage';
-    const reason = refused
-      ? 'Provider declined the review under its policy.'
-      : failureReason(job, round);
-    return save(ctx, 'stuck', `${stage} failed after ${spent}. ${reason}`);
+    return save(ctx, 'stuck', stuckReason(job, spent, { refused, round }));
   }
   data.retryAt = deps.clock.now() + 15000 * 2 ** (failures - 1);
   return save(ctx, round ? reviewStage(data) : 'triage');
@@ -95,6 +91,21 @@ function noteFailure({ data, deps, project }, job) {
   data.failureAt = job.finishedAt ?? deps.clock.now();
   data.failureVersion = VERSION;
   data.failureSetup = setupOf(project);
+}
+
+/** @param {Job} job - Last failed attempt
+ * @param {string} spent - What the retries used up
+ * @param {{refused:boolean,round?:Round}} attempt - Policy refusal and round
+ * @returns {string} Why the series stopped */
+function stuckReason(job, spent, { refused, round }) {
+  if (round && job.state === 'succeeded' && !refused) {
+    return `Review report refused after ${spent}. ${round.reviewFailure} Request a fresh review, preferably with another model.`;
+  }
+  const stage = round ? 'Review infrastructure' : 'Independent triage';
+  const reason = refused
+    ? 'Provider declined the review under its policy.'
+    : failureReason(job);
+  return `${stage} failed after ${spent}. ${reason}`;
 }
 
 /** A job that lost its nodes ran often enough: a new one would get free retries
@@ -137,16 +148,13 @@ async function standingEscalation(ctx) {
 }
 
 /** @param {Job} job - Failed attempt
- * @param {Round} [round] - Reviewer evidence
  * @returns {string} Why the attempt did not count.
  */
-function failureReason(job, round) {
+function failureReason(job) {
   if (job.state !== 'succeeded') {
     return job.error ?? `Reviewer job state is ${job.state}.`;
   }
-  return round?.reviewFailure
-    ? `Invalid review output. ${round.reviewFailure}`
-    : (job.error ?? 'Invalid review output.');
+  return job.error ?? 'Invalid review output.';
 }
 
 /** Count a failed attempt without spending a review round.
@@ -168,6 +176,9 @@ function recordFailure(data, job, refused, round) {
     }
     data.history.push({
       reviewId: job.id,
+      refused: job.state === 'succeeded' && !refused,
+      provider: round.provider,
+      model: round.model ?? job.model,
       workId: round.workId,
       head: round.head,
       finishedAt: round.finishedAt,

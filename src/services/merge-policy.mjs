@@ -18,12 +18,14 @@ import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { toJob } from './job-model.mjs';
 import { getValue, setValue } from './kv.mjs';
 import { clearHistory, readReview } from './merge-history.mjs';
+import { fileAfterLoop } from './review/followup-filing.mjs';
 import { enrollOnApproval, reviewPolicy } from './review/policy.mjs';
 import { workBases, outsideQueue } from './work-base.mjs';
 
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Context} from './review/autopilot.mjs' */
+/** @import { Round } from './review/prompts.mjs' */
 /** @import { Job, JobResult, ServiceDeps, QueueDeps, Project } from './types.d.ts' */
 /**
  * A fix branch may have a different job ID from the root of its series, and a
@@ -175,34 +177,36 @@ export async function requestEnrollment(
   );
 }
 
-/** @param {QueueDeps} deps - Queue store
- * @param {Row} row - Completed job
- * @param {JobResult} result - Executor outcome
- * @param {number} now - Finish time
- * @returns {Promise<boolean>} Whether the review approved its work */
-export async function enrollReview(deps, row, result, now) {
+/** Publish the approval after its follow-ups are filed in the same transaction.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Completed review
+ * @param {JobResult & {round?: Round}} result - Outcome and validated findings
+ * @param {{now: number, parent?: Row}} options - Finish time and reviewed work */
+export async function enrollReview(deps, row, result, { now, parent }) {
   const approved =
     row.kind === 'review' &&
     row.parent_id &&
     !result.metadata?.reviewBlocked &&
     (result.metadata?.verdict === 'APPROVED' ||
       result.resultSummary?.startsWith('APPROVED'));
-  if (approved) {
-    const project = await deps.projects.get(row.project_id, { idOnly: true });
-    await submitReview(
-      deps,
-      project,
-      {
-        id: row.parent_id,
-        head:
-          fromJson(row.metadata, {}).reviewCommit ??
-          result.metadata?.baseCommit,
-        review: row.id,
-      },
-      { now, automatic: true }
-    );
+  if (!approved) {
+    return;
   }
-  return Boolean(approved);
+  if (parent) {
+    await fileAfterLoop(deps, parent, result.round);
+  }
+  const project = await deps.projects.get(row.project_id, { idOnly: true });
+  await submitReview(
+    deps,
+    project,
+    {
+      id: row.parent_id,
+      head:
+        fromJson(row.metadata, {}).reviewCommit ?? result.metadata?.baseCommit,
+      review: row.id,
+    },
+    { now, automatic: true }
+  );
 }
 
 /**

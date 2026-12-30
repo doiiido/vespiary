@@ -7,6 +7,7 @@ import { liveReviewTarget } from '#git/review-target.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { triagePrompt } from '#src/review/triage.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import { MAX_PRIORITY } from '../constants.mjs';
 import { hasPull } from '../job-push.mjs';
@@ -27,6 +28,7 @@ import { reviewer } from './reviewer.mjs';
 import { retireParked, save } from './state.mjs';
 
 /** @import { Job, ServiceDeps } from '../types.d.ts' */
+/** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
 
 /** @param {Context} ctx - Locked series
@@ -55,9 +57,10 @@ async function queueChild(ctx, kind) {
 
 /** @param {Context} ctx - Locked work
  * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
+ * @param {string|null} node - Child job affinity
  * @returns {Promise<{ target: any, prompt: string, excluded?: ReturnType<typeof refusedTargets> } | null | undefined>} Prompt and
  * target of the child, if one is available. */
-async function childSpec(ctx, kind) {
+async function childSpec(ctx, kind, node) {
   const { deps, work, policy, project, data } = ctx;
   if (kind === 'refresh') {
     return {
@@ -89,26 +92,52 @@ async function childSpec(ctx, kind) {
       target: policy.fix,
     };
   }
-  return reviewSpec(ctx, kind === 'triage');
+  return reviewSpec(ctx, kind === 'triage', node);
+}
+
+/** @param {Context} ctx - Locked work
+ * @param {string|null} node - Child job affinity
+ * @param {{independent:boolean,prior?:Round,refusal?:Round}} evidence - Why another reviewer may be needed
+ * @returns {Promise<Context['policy']['reviewer']|Awaited<ReturnType<typeof reviewer>>|null>}
+ * The reviewer, or null when the required independent one is missing */
+async function reviewTarget(ctx, node, { independent, prior, refusal }) {
+  const { policy, data, refused } = ctx;
+  const target = policy.reviewer;
+  if (independent || refused) {
+    const other = await reviewer(ctx, independent ? prior : undefined, node);
+    return other ?? null;
+  }
+  if (
+    refusal &&
+    data.contractFailures === 2 &&
+    !target?.accountId &&
+    !policy.account
+  ) {
+    const alternative = await reviewer(ctx, refusal, node, true);
+    return alternative ?? target;
+  }
+  return target;
 }
 
 /** @param {Context} ctx - Locked work
  * @param {boolean} triage - Ask for an independent release ruling
+ * @param {string|null} node - Child job affinity
  * @returns {Promise<{target:any,prompt:string,excluded?:ReturnType<typeof refusedTargets>}|null>}
  * Review prompt and target, if available.
  */
-async function reviewSpec(ctx, triage) {
+async function reviewSpec(ctx, triage, node) {
   const { work, policy, data, root, refused } = ctx;
   const prior = data.history.findLast(round => round.reviewedSha);
-  /** @type {Context['policy']['reviewer'] | Awaited<ReturnType<typeof reviewer>>} */
-  let target = policy.reviewer;
+  const { refusal, files } = await repairEvidence(ctx);
   const independent =
     triage || prior?.responses?.some(item => item.status === 'disputed');
-  if (independent || ctx.refused) {
-    target = await reviewer(ctx, independent ? prior : undefined);
-    if (!target) {
-      return null;
-    }
+  const target = await reviewTarget(ctx, node, {
+    independent: Boolean(independent),
+    prior,
+    refusal,
+  });
+  if (target === null) {
+    return null;
   }
   const excluded =
     refused && refusedTargets(refused, independent ? prior : undefined);
@@ -121,6 +150,8 @@ async function reviewSpec(ctx, triage) {
   }
   const prompt = reviewPrompt(work, policy, data.history, {
     repair: Boolean(data.contractFailures),
+    refusal: refusal?.reviewFailure,
+    files,
     root,
   });
   if (policy.convergence === 'strict') {
@@ -136,14 +167,14 @@ async function reviewSpec(ctx, triage) {
  * available. */
 async function enqueueChild(ctx, kind) {
   const { deps, work, policy, project, data } = ctx;
-  const spec = await childSpec(ctx, kind);
+  const node = await nextNode(deps, ctx.root, work);
+  const spec = await childSpec(ctx, kind, node);
   if (!spec) {
     return null;
   }
   const { target, prompt, excluded } = spec;
   const fix = kind === 'fix' || kind === 'refresh';
   const reviewed = data.history.findLast(round => round.reviewedSha);
-  const node = await nextNode(deps, ctx.root, work);
   const child = await deps.queue.enqueue(
     {
       project: project.id,
@@ -341,4 +372,29 @@ export async function queueTriage(ctx) {
   }
   // An unavailable target is distinct from a dispatch failure recorded as stuck.
   return child !== null;
+}
+
+/** Read the original diff without copying large file lists into loop history.
+ * Older attempts lack the refusal flag, so also check the job state.
+ * @param {Context} ctx - Locked work
+ * @returns {Promise<{refusal?:Round,files?:unknown}>} Last refusal for this checkout */
+async function repairEvidence({ data, work, deps }) {
+  if (!data.contractFailures) {
+    return {};
+  }
+  const refusal = data.history.findLast(
+    round =>
+      round.refused !== false &&
+      round.reviewFailure &&
+      round.workId === work.id &&
+      round.head === work.metadata.commit
+  );
+  if (!refusal) {
+    return {};
+  }
+  const job = await deps.store.get(
+    "SELECT metadata FROM jobs WHERE id=? AND parent_id=? AND project_id=? AND kind='review' AND state='succeeded'",
+    [refusal.reviewId, work.id, work.projectId]
+  );
+  return job ? { refusal, files: fromJson(job.metadata, {}).reviewFiles } : {};
 }

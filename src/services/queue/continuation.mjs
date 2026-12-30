@@ -213,9 +213,23 @@ async function seriesOf(deps, projectId, data, rerunId) {
   let source;
   if (sourceId) {
     source = await deps.store.get(
-      'SELECT id FROM jobs WHERE id = ? AND project_id = ?',
+      'SELECT id, kind, created_by, parent_id, metadata FROM jobs WHERE id = ? AND project_id = ?',
       [sourceId, projectId]
     );
+  }
+  // Fresh copies keep the original prompt even after leaving the loop.
+  // Carry its format only from the verified source, never from input metadata.
+  delete data.metadata.automaticReviewFormat;
+  if (
+    rerunId &&
+    data.kind === 'review' &&
+    source?.kind === 'review' &&
+    source.parent_id &&
+    source.parent_id === data.parentId &&
+    (source.created_by === 'review-autopilot' ||
+      fromJson(source.metadata, {}).automaticReviewFormat === true)
+  ) {
+    data.metadata.automaticReviewFormat = true;
   }
   if (rerunId && !source) {
     throw invalid(`rerun source ${rerunId} not found in this project`);
