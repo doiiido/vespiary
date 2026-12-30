@@ -150,9 +150,9 @@ The rest are groups of subcommands:
 - `config`, settings ([configuration.md](configuration.md)): `get`, `set`, `unset`, `add`,
   `remove`, `reset`, `edit`, `export`, `import`, `schema`
 - `orchestrator`, the default orchestrator `main`: `status`, `doctor`, `start`, `stop`, `restart`, `nudge`,
-  `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
+  `messages`, `drop`, `pane`, `attach`, `use`, `enable`, `disable`, `prompt`
 - `orchestrators`, [several of them](#orchestrators): `ls`, `add`, `set`, `rm`, and `status`,
-  `start`, `stop`, `restart`, `nudge`, `pane`, `attach` with an orchestrator id
+  `start`, `stop`, `restart`, `nudge`, `messages`, `drop`, `pane`, `attach` with an orchestrator id
 - `swarm`, the defaults for jobs: `show`, `use`, `max-jobs`, `attempts`, `timeout`, `mode`,
   `review`, `fallbacks set`
 - `queue`: `ls`, `add`, `show`, `cancel`, `park`, `again`, `move`, `prio`,
@@ -581,6 +581,13 @@ session. Orchestrator tokens rely on automatic wakes and cannot use this control
 
 A nudge sent while the orchestrator is working is queued and typed once it is free. A dialog,
 a sign-in screen or a draft in its terminal needs you, so the nudge is refused there.
+
+A queued message is typed at most once. `vespiary orchestrator messages` lists IDs, kinds,
+lengths and states. An `unconfirmed` one was typed but not seen submitted, also across restarts:
+check `vespiary orchestrator pane`, press Enter there if it still waits in the input, or discard
+it with `vespiary orchestrator drop <message-id>` and send it again. A drop cannot recall a
+submitted turn. For another instance use `vespiary orchestrators messages <id>` and
+`vespiary orchestrators drop <id> <message-id>`.
 
 A request you post with an admin token or the CLI, as with `vespiary requests post`, waits on the
 orchestrator, whatever words it uses. It waits on a person only when it is an approval

@@ -15354,6 +15354,78 @@
         ]
       }
     },
+    "/api/v1/orchestrator/messages": {
+      "get": {
+        "operationId": "listOrchestratorMessagesMain",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "List queued messages for the `main` orchestrator",
+        "description": "Roles: `admin`.\n\nReturns IDs, kinds, character counts and delivery states. A message is typed at most once: an `unconfirmed` one is never typed again and stays until it is seen submitted or dropped.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/orchestrator/messages/drop": {
+      "post": {
+        "operationId": "dropOrchestratorMessageMain",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Drop one queued message for the `main` orchestrator",
+        "description": "Roles: `admin`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "messageId": {
+                    "type": "string",
+                    "pattern": "^wake_[0-9a-hjkmnp-tv-z]{22}$"
+                  }
+                },
+                "required": [
+                  "messageId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
     "/api/v1/orchestrator/nudge": {
       "post": {
         "operationId": "nudgeOrchestratorMain",
@@ -16044,6 +16116,100 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/orchestrators/{id}/messages": {
+      "get": {
+        "operationId": "listOrchestratorMessages",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "List queued messages for an orchestrator",
+        "description": "Roles: `admin`.\n\nReturns IDs, kinds, character counts and delivery states. A message is typed at most once: an `unconfirmed` one is never typed again and stays until it is seen submitted or dropped.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,23}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/orchestrators/{id}/messages/drop": {
+      "post": {
+        "operationId": "dropOrchestratorMessage",
+        "tags": [
+          "Orchestrators"
+        ],
+        "summary": "Drop one queued message for an orchestrator",
+        "description": "Roles: `admin`.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,23}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "messageId": {
+                    "type": "string",
+                    "pattern": "^wake_[0-9a-hjkmnp-tv-z]{22}$"
+                  }
+                },
+                "required": [
+                  "messageId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",

@@ -295,6 +295,12 @@ If the nudge remains after recovery, the guard raises one `orchestrator.nudge_pe
 alert. Successful recovery stops stale alerts for those waiting items. An ambiguous
 delivery keeps the cooldown and approval decisions and does not count toward a restart.
 
+A queued message is different: it is held in the queue under another key before its first
+keystroke and is never cleared or typed again, across restarts and leader changes. Only Enter is
+repeated, while the input still holds it. It leaves the queue once the transcript shows its turn,
+whoever pressed Enter. Otherwise the guard raises `orchestrator.delivery_uncertain` and an admin
+[drops it](cli.md#orchestrators).
+
 If the agent stays idle after confirmed nudges, the guard restarts it with
 its session continued. An idle orchestrator with nothing to do gets periodic heartbeats. The
 timings are under [`orchestrator.guard`](configuration.md#orchestrator). Messages from an owner are
