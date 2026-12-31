@@ -1389,7 +1389,12 @@ keep running as the daemon's user until you create the user and run the install 
 ([deployment/bare-metal.md](deployment/bare-metal.md#the-service)). Once the agent user is set, the
 node leases no jobs until the launcher answers as that user and the daemon runs with `UMask=0007`.
 
-The agent user can traverse the daemon's home and `jobs` but cannot list them (mode `0710`).
+The agent user can traverse and list the daemon's home, `jobs`, `worktrees`, `repos` and each
+project's folder in `worktrees` (mode `0750`). Codex's own bubblewrap (`workspace-write`) reads
+each parent of the worktree and of the scratch before it mounts them, and fails with `Can't mkdir
+parents` on a parent it can only search (`0710`). So a job can see the ids of the other jobs and
+the names of their worktrees. A job directory is `1770`, so a job that knows another job's id can
+read its files there, such as its prompt.
 On Linux, tools that open each parent of `$TMPDIR` for reading can get `EACCES` even though
 scratch is writable. Vespiary uses `O_PATH` for these directory lookups.
 

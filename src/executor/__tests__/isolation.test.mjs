@@ -240,12 +240,14 @@ describe('isolated executor (executor.agentUser)', () => {
       0o1770,
       "the agent writes its files there but cannot replace the daemon's"
     );
-    const home = await stat(h.paths.home);
-    assert.equal(
-      home.mode & 0o777,
-      0o710,
-      "the agent's group may pass through the home, not list it"
-    );
+    for (const dir of [h.paths.home, h.paths.jobsDir, h.paths.worktreesDir]) {
+      const info = await stat(dir);
+      assert.equal(
+        info.mode & 0o777,
+        0o750,
+        `the agent's group lists ${dir}, as Codex's bubblewrap needs to mount below it`
+      );
+    }
   });
 
   for (const outcome of ['repaired', 'exhausted']) {

@@ -214,8 +214,8 @@ const permissionProblem = async (path, mode) => {
  */
 export const permissionsCheck = async config => {
   // With executor.agentUser, the agent user's group passes through the home
-  // (0710) to reach job directories.
-  const homeMode = config.executor.agentUser ? 0o710 : 0o700;
+  // and lists it (0750) to reach job directories.
+  const homeMode = config.executor.agentUser ? 0o750 : 0o700;
   /** @type {[string, number][]} */
   const expected = [[config.home, homeMode]];
 

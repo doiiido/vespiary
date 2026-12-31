@@ -21,7 +21,7 @@ const [home = '', user = '', input = '[]'] = process.argv.slice(2);
 const paths = createPaths(home);
 await ensureHomeDirs(paths);
 for (const dir of [paths.home, paths.reposDir, paths.worktreesDir]) {
-  await chmodNoFollow(dir, 0o710);
+  await chmodNoFollow(dir, 0o750);
 }
 
 // The test's own bubblewrap, which runs the real one.

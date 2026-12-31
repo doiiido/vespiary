@@ -70,7 +70,10 @@ const restrictHome = async runtime => {
     paths.reposDir,
   ]) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
-    await chmodNoFollow(dir, 0o710);
+    // Readable, not only searchable: Codex's own bubblewrap (workspace-write)
+    // lists each parent of the worktree and of the scratch it is given before
+    // it mounts them, and fails with "Can't mkdir parents" on a 0710 parent.
+    await chmodNoFollow(dir, 0o750);
   }
 
   await mkdir(stateDir(paths), { recursive: true, mode: 0o700 });
