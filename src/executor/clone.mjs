@@ -99,7 +99,7 @@ const maintain = async (context, at) => {
 
 /**
  * Creates a directory the daemon owns; isolated, the agent's group may pass
- * through it and list it, as Codex's bubblewrap needs for a worktree below.
+ * through it.
  *
  * @param {WorkspaceContext} context - The workspace context
  * @param {string} dir - The directory
@@ -109,7 +109,7 @@ export const mkdirShared = async (context, dir) => {
   await mkdir(dir, { recursive: true, mode: 0o700 });
 
   if (context.isolated) {
-    await chmodNoFollow(dir, 0o750);
+    await chmodNoFollow(dir, 0o710);
   }
 };
 

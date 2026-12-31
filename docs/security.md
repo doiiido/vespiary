@@ -1389,12 +1389,7 @@ keep running as the daemon's user until you create the user and run the install 
 ([deployment/bare-metal.md](deployment/bare-metal.md#the-service)). Once the agent user is set, the
 node leases no jobs until the launcher answers as that user and the daemon runs with `UMask=0007`.
 
-The agent user can traverse and list the daemon's home, `jobs`, `worktrees`, `repos` and each
-project's folder in `worktrees` (mode `0750`). Codex's own bubblewrap (`workspace-write`) reads
-each parent of the worktree and of the scratch before it mounts them, and fails with `Can't mkdir
-parents` on a parent it can only search (`0710`). So a job can see the ids of the other jobs and
-the names of their worktrees. A job directory is `1770`, so a job that knows another job's id can
-read its files there, such as its prompt.
+The agent user can traverse the daemon's home and `jobs` but cannot list them (mode `0710`).
 On Linux, tools that open each parent of `$TMPDIR` for reading can get `EACCES` even though
 scratch is writable. Vespiary uses `O_PATH` for these directory lookups.
 
@@ -1405,6 +1400,26 @@ homes, the logs, the orchestrator's directory or the daemon user's dotfiles, or,
 user has no service manager running, start processes outside their own unit. Every job runs as the
 same agent user, though, so a job can read another job's files, including its token. A `path`
 project's setup command also runs as the agent user.
+
+With an agent user, a Codex job that writes (`providers.codex.sandbox` `workspace-write`) does not use
+Codex's own sandbox, which cannot be built below folders the agent user may only pass through. Codex
+runs with `danger-full-access` inside Vespiary's bubblewrap instead, and so does everything it
+starts:
+
+- Vespiary's home holds only the job's own folder, read-only but for its scratch, account home and
+  report, its own worktree, the shared clone of its project, and the programs in `.local`,
+  `.opencode`, `bin` and the job's `PATH`. Other jobs' folders, worktrees and logins and other
+  projects' clones are not there. Anything else that a job read from the home before is not either.
+- The rest of the host is read-only, except `/tmp`, which the agent unit makes private to the job.
+  The `.git`, `.codex` and `.agents` of the worktree and the git directories of all worktrees are
+  read-only, so the agent still cannot commit.
+- It has its own processes, a `/dev` without the host's devices and the host's network, without the
+  sockets in `/run/user`, `/run/dbus` and the tmux folder. A rootless Docker socket that
+  `DOCKER_HOST` names stays, and so does the signer's.
+
+Codex needs the network itself, so this sandbox cannot keep it from the commands Codex runs: with
+`providers.codex.networkAccess` off, such a job fails and says so. It also fails when bubblewrap
+cannot start, and never runs without it.
 
 A hostile job can make the review and the **Changes** tab show other text than the pushed commit
 holds. Look at the change on the Git host before you approve work of a job that read text from

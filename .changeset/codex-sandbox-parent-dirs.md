@@ -2,4 +2,4 @@
 "vespiary": patch
 ---
 
-Let Codex write jobs start on a node with an agent user. Codex's sandbox lists each parent of the worktree and the scratch before it mounts them, and failed with "Can't mkdir parents ... Permission denied" because the home, `jobs`, `worktrees` and `repos` were 0710. They are now 0750: the agent user can list job ids and worktree names.
+Let Codex write jobs start on a node with an agent user. Codex's own sandbox failed there with "Can't mkdir parents ... Permission denied". These jobs now run Codex with `danger-full-access` inside Vespiary's own bubblewrap, which shows them only their own job folder, worktree and clone of Vespiary's home. With `providers.codex.networkAccess` off they fail with an error that says so.
