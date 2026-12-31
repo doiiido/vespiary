@@ -2,8 +2,8 @@
  * The executor's own bubblewrap around a job that writes, for a CLI whose
  * sandbox cannot be built on a node with an agent user (`Invocation.confined`).
  */
-import { lstat, open } from 'node:fs/promises';
-import { delimiter, dirname, join, sep } from 'node:path';
+import { lstat, open, realpath } from 'node:fs/promises';
+import { delimiter, dirname, join, relative, sep } from 'node:path';
 
 import { rebuiltHome } from './review-folders.mjs';
 import {
@@ -100,6 +100,22 @@ const neededSockets = ({ DOCKER_HOST: docker = '' }, hidden) => {
 };
 
 /**
+ * Bubblewrap 0.11 follows a committed link and mounts its target writable.
+ *
+ * @param {string} root - The worktree
+ * @param {string} cwd - The project's folder in it
+ * @returns {Promise<void>}
+ * @throws {Error} When a link leads elsewhere
+ */
+export const assertNoLink = async (root, cwd) => {
+  const realRoot = await realpath(root);
+  const realCwd = await realpath(cwd);
+  if (realCwd !== join(realRoot, relative(root, cwd))) {
+    throw new Error(`Cannot confine a job whose folder is a link: ${cwd}`);
+  }
+};
+
+/**
  * Vespiary's home holds only what this job needs: its own folder, read-only but
  * for its scratch, account home and report, its own worktree and the clone that
  * belongs to. Other jobs' folders, worktrees and logins are not there. The rest
@@ -122,6 +138,8 @@ const confinedCommand = async (run, { command, args }) => {
   if (!top) {
     throw new Error(`Cannot confine a job outside a job folder: ${files.dir}`);
   }
+
+  await assertNoLink(root, spec.cwd);
 
   const reports = spec.args.includes(files.result) ? [files.result] : [];
   for (const report of reports) {

@@ -1421,6 +1421,11 @@ Codex needs the network itself, so this sandbox cannot keep it from the commands
 `providers.codex.networkAccess` off, such a job fails and says so. It also fails when bubblewrap
 cannot start, and never runs without it.
 
+This keeps a job's Codex from other jobs; it is no wall against a hostile job. The setup command and
+the project's checks run outside it and run code the job wrote. Commands Codex runs can read the
+launch environment in `/proc/1/environ`, with the provider's API key and the job's Vespiary token.
+A tool that a `PATH` folder in Vespiary's home links to elsewhere in that home is not there.
+
 A hostile job can make the review and the **Changes** tab show other text than the pushed commit
 holds. Look at the change on the Git host before you approve work of a job that read text from
 strangers, and use no standing or automatic approval for such projects.
